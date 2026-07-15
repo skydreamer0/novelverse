@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import {
   collectSceneMetrics,
   countActiveAnalyticLights,
+  createSceneMetricsSampler,
   sampleRendererInfo,
 } from '../src/dev/SceneMetrics.js';
 
-test('collectSceneMetrics counts submitted geometry from the live scene graph', () => {
+test('collectSceneMetrics counts graph potential from live scene objects', () => {
   const root = new THREE.Group();
   const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
   const boxMaterial = new THREE.MeshStandardMaterial();
@@ -35,7 +36,7 @@ test('collectSceneMetrics counts submitted geometry from the live scene graph', 
   });
 });
 
-test('collectSceneMetrics multiplies submitted triangles by instance count', () => {
+test('collectSceneMetrics multiplies graph-potential triangles by instance count', () => {
   const root = new THREE.Group();
   root.add(new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
@@ -48,6 +49,16 @@ test('collectSceneMetrics multiplies submitted triangles by instance count', () 
   assert.equal(metrics.meshes, 1);
   assert.equal(metrics.instancedMeshes, 1);
   assert.equal(metrics.triangles, 36);
+});
+
+test('collectSceneMetrics counts transparent Points exactly once', () => {
+  const root = new THREE.Group();
+  root.add(new THREE.Points(
+    new THREE.BufferGeometry(),
+    new THREE.PointsMaterial({ transparent: true, opacity: 0.5 }),
+  ));
+
+  assert.equal(collectSceneMetrics(root).transparentObjects, 1);
 });
 
 test('sampleRendererInfo snapshots post-render counters and active lights', () => {
@@ -85,17 +96,69 @@ test('sampleRendererInfo returns a detached memory snapshot', () => {
   assert.deepEqual(snapshot.memory, { geometries: 5, textures: 6 });
 });
 
-test('countActiveAnalyticLights excludes dark and effectively hidden lights', () => {
+test('countActiveAnalyticLights includes explicit analytic types at zero intensity', () => {
   const root = new THREE.Group();
-  const hiddenBranch = new THREE.Group();
-  hiddenBranch.visible = false;
-  hiddenBranch.add(new THREE.PointLight(0xffffff, 1));
   root.add(
-    new THREE.PointLight(0xffffff, 1),
+    new THREE.DirectionalLight(0xffffff, 0),
     new THREE.PointLight(0xffffff, 0),
-    hiddenBranch,
-    new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()),
+    new THREE.SpotLight(0xffffff, 0),
+    new THREE.RectAreaLight(0xffffff, 0),
+    new THREE.AmbientLight(0xffffff, 1),
+    new THREE.HemisphereLight(0xffffff, 0x000000, 1),
   );
 
-  assert.equal(countActiveAnalyticLights(root), 1);
+  assert.equal(countActiveAnalyticLights(root), 4);
+});
+
+test('countActiveAnalyticLights follows ancestor visibility and camera layers', () => {
+  const root = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera();
+  const hiddenBranch = new THREE.Group();
+  hiddenBranch.visible = false;
+  hiddenBranch.add(new THREE.DirectionalLight(0xffffff, 1));
+  const layerMismatch = new THREE.SpotLight(0xffffff, 1);
+  layerMismatch.layers.set(1);
+  root.add(
+    new THREE.PointLight(0xffffff, 1),
+    hiddenBranch,
+    layerMismatch,
+  );
+
+  assert.equal(countActiveAnalyticLights(root, camera), 1);
+});
+
+test('createSceneMetricsSampler refreshes graph potential only at a bounded interval', () => {
+  const root = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera();
+  root.add(
+    new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()),
+    new THREE.PointLight(),
+  );
+  const traverse = root.traverse.bind(root);
+  let traversals = 0;
+  root.traverse = (callback) => {
+    traversals += 1;
+    return traverse(callback);
+  };
+  const sample = createSceneMetricsSampler(root, { refreshIntervalMs: 1000 });
+
+  const first = sample(250, camera);
+  const firstTraversalCount = traversals;
+  assert.equal(first.graph.meshes, 1);
+  assert.equal(first.activeLights, 1);
+  assert.ok(firstTraversalCount > 0);
+
+  root.add(
+    new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()),
+    new THREE.DirectionalLight(),
+  );
+  const cached = sample(1249, camera);
+  assert.strictEqual(cached, first);
+  assert.equal(traversals, firstTraversalCount);
+
+  const refreshed = sample(1250, camera);
+  assert.notStrictEqual(refreshed, first);
+  assert.equal(refreshed.graph.meshes, 2);
+  assert.equal(refreshed.activeLights, 2);
+  assert.ok(traversals > firstTraversalCount);
 });

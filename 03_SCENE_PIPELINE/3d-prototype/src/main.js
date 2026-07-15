@@ -13,8 +13,7 @@ import { MaintenanceInput } from './core/MaintenanceInput.js';
 import { MaintenanceRuntime } from './core/MaintenanceRuntime.js';
 import { ScaleRevealDirector, shouldTickReveal } from './core/ScaleRevealDirector.js';
 import {
-  collectSceneMetrics,
-  countActiveAnalyticLights,
+  createSceneMetricsSampler,
   sampleRendererInfo,
 } from './dev/SceneMetrics.js';
 
@@ -42,6 +41,7 @@ scene.add(key);
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const world = new MothershipWorld(scene, { qualityTier: quality.tier, reducedMotion });
+const sampleSceneMetrics = metricsEnabled ? createSceneMetricsSampler(world.scene) : null;
 const controller = new FirstPersonController(camera, renderer.domElement);
 const audio = new AudioDirector();
 let fallbackActive = false;
@@ -195,9 +195,10 @@ function animate() {
   world.update(delta);
   renderer.render(scene, camera);
   if (metricsEnabled) {
+    const sceneMetrics = sampleSceneMetrics(performance.now(), camera);
     window.__NOVELVERSE_METRICS__ = {
-      scene: collectSceneMetrics(world.scene),
-      renderer: sampleRendererInfo(renderer, countActiveAnalyticLights(world.scene)),
+      scene: sceneMetrics.graph,
+      renderer: sampleRendererInfo(renderer, sceneMetrics.activeLights),
     };
   }
 }

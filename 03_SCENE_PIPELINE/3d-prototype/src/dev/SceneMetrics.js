@@ -32,7 +32,7 @@ export function collectSceneMetrics(root) {
     if (object.geometry) geometries.add(object.geometry);
     const objectMaterials = materialsOf(object);
     objectMaterials.forEach((material) => materials.add(material));
-    if (object.isMesh && objectMaterials.some((material) => material.transparent === true)) {
+    if (objectMaterials.some((material) => material.transparent === true)) {
       metrics.transparentObjects += 1;
     }
 
@@ -63,10 +63,18 @@ export function sampleRendererInfo(renderer, activeLights = 0) {
   };
 }
 
-export function countActiveAnalyticLights(root) {
+function isAnalyticLight(object) {
+  return object.isDirectionalLight
+    || object.isPointLight
+    || object.isSpotLight
+    || object.isRectAreaLight;
+}
+
+export function countActiveAnalyticLights(root, camera = null) {
   let count = 0;
   root?.traverse?.((object) => {
-    if (!object.isLight || !(object.intensity > 0)) return;
+    if (!isAnalyticLight(object)) return;
+    if (camera?.layers && !object.layers?.test?.(camera.layers)) return;
     let current = object;
     while (current) {
       if (!current.visible) return;
@@ -76,4 +84,25 @@ export function countActiveAnalyticLights(root) {
     count += 1;
   });
   return count;
+}
+
+export function createSceneMetricsSampler(root, { refreshIntervalMs = 1000 } = {}) {
+  const interval = Number.isFinite(refreshIntervalMs) && refreshIntervalMs > 0
+    ? refreshIntervalMs
+    : 1000;
+  let cached = null;
+  let lastRefresh = 0;
+
+  return (nowMs = 0, camera = null) => {
+    const timestamp = Number.isFinite(nowMs) ? nowMs : 0;
+    const elapsed = timestamp - lastRefresh;
+    if (cached === null || elapsed < 0 || elapsed >= interval) {
+      cached = {
+        graph: collectSceneMetrics(root),
+        activeLights: countActiveAnalyticLights(root, camera),
+      };
+      lastRefresh = timestamp;
+    }
+    return cached;
+  };
 }
