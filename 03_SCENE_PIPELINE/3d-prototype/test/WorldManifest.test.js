@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { collectSceneMetrics } from '../src/dev/SceneMetrics.js';
 import { MothershipWorld, WORLD_MANIFEST } from '../src/world/MothershipWorld.js';
 import { buildMaintenanceBay } from '../src/world/buildMaintenanceBay.js';
 import { createMaterials } from '../src/world/materials.js';
@@ -94,6 +95,27 @@ test('reduced motion freezes ambient travel and reveal pulses', () => {
   world.setReducedMotion(false);
   world.update(0.1);
   assert.notEqual(world.deployment.handles.serviceTrain.position.z, trainZ);
+});
+
+test('pre-optimization MothershipWorld baseline is measured from live scene objects', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  const baseline = collectSceneMetrics(world.scene);
+  const marker = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial(),
+  );
+
+  scene.add(marker);
+  const withMarker = collectSceneMetrics(scene);
+
+  assert.ok(baseline.meshes > 0);
+  assert.ok(baseline.lights > 0);
+  assert.equal(withMarker.meshes, baseline.meshes + 1);
+  assert.equal(withMarker.uniqueGeometries, baseline.uniqueGeometries + 1);
+  assert.equal(withMarker.uniqueMaterials, baseline.uniqueMaterials + 1);
+  assert.equal(withMarker.triangles, baseline.triangles + 12);
 });
 
 test('world exposes every required chapter interaction', () => {

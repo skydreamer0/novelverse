@@ -12,6 +12,11 @@ import { MaintenanceChallenge } from './core/MaintenanceChallenge.js';
 import { MaintenanceInput } from './core/MaintenanceInput.js';
 import { MaintenanceRuntime } from './core/MaintenanceRuntime.js';
 import { ScaleRevealDirector, shouldTickReveal } from './core/ScaleRevealDirector.js';
+import {
+  collectSceneMetrics,
+  countActiveAnalyticLights,
+  sampleRendererInfo,
+} from './dev/SceneMetrics.js';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070a0d);
@@ -25,6 +30,8 @@ renderer.shadowMap.enabled = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 const forcedQuality = new URLSearchParams(location.search).get('quality');
+const metricsEnabled = import.meta.env.DEV
+  && new URLSearchParams(location.search).get('metrics') === '1';
 const quality = new QualityManager(renderer, { force: forcedQuality });
 quality.apply();
 
@@ -187,5 +194,11 @@ function animate() {
   else interaction.update();
   world.update(delta);
   renderer.render(scene, camera);
+  if (metricsEnabled) {
+    window.__NOVELVERSE_METRICS__ = {
+      scene: collectSceneMetrics(world.scene),
+      renderer: sampleRendererInfo(renderer, countActiveAnalyticLights(world.scene)),
+    };
+  }
 }
 animate();
