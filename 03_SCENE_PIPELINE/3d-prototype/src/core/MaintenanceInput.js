@@ -23,6 +23,7 @@ export class MaintenanceInput {
     this.onKeyDown = (event) => {
       if (!this.active || !CONTROL_CODES.has(event.code)) return;
       event.preventDefault?.();
+      if (event.repeat === true) return;
       this.keys.add(event.code);
     };
     this.onKeyUp = (event) => {
@@ -40,6 +41,12 @@ export class MaintenanceInput {
       this.keys.clear();
       this.alignment = 0;
     }
+  }
+
+  releaseTransient() {
+    const released = this.keys.size > 0;
+    this.keys.clear();
+    return released;
   }
 
   update(delta) {
@@ -64,6 +71,6 @@ export class MaintenanceInput {
   dispose() {
     this.target?.removeEventListener?.('keydown', this.onKeyDown);
     this.target?.removeEventListener?.('keyup', this.onKeyUp);
-    this.keys.clear();
+    this.releaseTransient();
   }
 }

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MaintenanceChallenge, MAINTENANCE_PHASES } from '../src/core/MaintenanceChallenge.js';
+import { MaintenanceInput } from '../src/core/MaintenanceInput.js';
 import { MaintenanceRuntime, shouldTickMaintenance } from '../src/core/MaintenanceRuntime.js';
 
-function setup() {
+function setup({ inputFactory = null } = {}) {
   const calls = [];
   const challenge = new MaintenanceChallenge({ targetCable: 'cable-c' });
-  const input = {
+  const fallbackInput = {
     active: false,
     setActive(value) { this.active = value; calls.push(['input-active', value]); },
     update() {
@@ -19,6 +20,7 @@ function setup() {
       };
     },
   };
+  const input = inputFactory?.({ calls, challenge }) ?? fallbackInput;
   const ui = {
     setMaintenanceActive: (value) => calls.push(['ui-active', value]),
     renderMaintenance: (value) => calls.push(['ui-render', value.phase]),
@@ -38,6 +40,36 @@ function setup() {
   const runtime = new MaintenanceRuntime({ challenge, input, ui, world, director, audio, posture });
   return { calls, challenge, input, runtime };
 }
+
+function fakeInputTarget() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    removeEventListener(type) { listeners.delete(type); },
+    dispatch(type, code) {
+      listeners.get(type)?.({ code, preventDefault() {} });
+    },
+  };
+}
+
+function setupWithRealInput() {
+  const target = fakeInputTarget();
+  let releaseCount = 0;
+  const result = setup({
+    inputFactory() {
+      const input = new MaintenanceInput({ target });
+      const releaseTransient = input.releaseTransient?.bind(input);
+      input.releaseTransient = () => {
+        releaseCount += 1;
+        return releaseTransient?.();
+      };
+      return input;
+    },
+  });
+  return { ...result, target, releaseCount: () => releaseCount };
+}
+
+const ACTIVE_FRAME = Object.freeze({ hidden: false, modalOpen: false, controlsAvailable: true });
 
 test('runtime pauses for hidden pages, modal UI, and suspended controls', () => {
   assert.equal(shouldTickMaintenance({ active: true, hidden: false, modalOpen: false, controlsAvailable: true, delta: 0.1 }), true);
@@ -124,6 +156,78 @@ test('invalid maintenance deltas preserve the current sustained tool posture', (
     assert.equal(challenge.elapsed, elapsed);
   }
   assert.deepEqual(calls.at(-1), ['posture', 'maintenance']);
+});
+
+test('invalid delta alone never enters focus pause or clears held maintenance input', () => {
+  const { calls, input, releaseCount, runtime, target } = setupWithRealInput();
+  runtime.start();
+  runtime.handleAction('probe-cable', { cableId: 'cable-c' });
+  target.dispatch('keydown', 'Space');
+  const beforeCalls = calls.length;
+
+  runtime.update(Number.NaN, { ...ACTIVE_FRAME, hidden: true });
+
+  assert.equal(releaseCount(), 0);
+  assert.equal(input.snapshot().engaged, true);
+  assert.equal(calls.length, beforeCalls);
+  input.dispose();
+});
+
+test('weld pause clears a missed Space release once and requires a fresh press', () => {
+  const { calls, challenge, input, releaseCount, runtime, target } = setupWithRealInput();
+  runtime.start();
+  runtime.handleAction('probe-cable', { cableId: 'cable-c' });
+  input.alignment = challenge.weldTarget;
+  target.dispatch('keydown', 'Space');
+  runtime.update(0.1, ACTIVE_FRAME);
+  const beforePause = challenge.weldProgress;
+  assert.ok(beforePause > 0);
+
+  runtime.update(0.1, { ...ACTIVE_FRAME, hidden: true });
+  runtime.update(0.1, { ...ACTIVE_FRAME, hidden: true });
+  assert.equal(releaseCount(), 1);
+  assert.equal(input.active, true);
+  assert.equal(challenge.phase, MAINTENANCE_PHASES.WELD);
+  assert.equal(input.snapshot().engaged, false);
+
+  runtime.update(0.1, ACTIVE_FRAME);
+  assert.equal(challenge.weldProgress, beforePause);
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
+
+  target.dispatch('keydown', 'Space');
+  runtime.update(0.1, ACTIVE_FRAME);
+  assert.ok(challenge.weldProgress > beforePause);
+  assert.deepEqual(calls.at(-1), ['posture', 'maintenance']);
+  input.dispose();
+});
+
+test('valve pause clears missed pull and Shift holds before accepting fresh controls', () => {
+  const { calls, challenge, input, runtime, target } = setupWithRealInput();
+  runtime.start();
+  runtime.prepareQaPhase(MAINTENANCE_PHASES.VALVE);
+  challenge.elapsed = (Math.PI * 1.5) / 2.15;
+  target.dispatch('keydown', 'Space');
+  target.dispatch('keydown', 'ShiftLeft');
+  runtime.update(0.1, ACTIVE_FRAME);
+  const beforePause = challenge.valveProgress;
+  assert.ok(beforePause > 0);
+
+  runtime.update(0.1, { ...ACTIVE_FRAME, modalOpen: true });
+  assert.equal(input.snapshot().pulling, false);
+  assert.equal(input.snapshot().braced, false);
+  runtime.update(0.1, ACTIVE_FRAME);
+  assert.equal(challenge.valveProgress, beforePause);
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
+
+  target.dispatch('keydown', 'ShiftLeft');
+  runtime.update(0.1, ACTIVE_FRAME);
+  assert.equal(challenge.valveProgress, beforePause);
+  assert.deepEqual(calls.at(-1), ['posture', 'braced']);
+
+  target.dispatch('keydown', 'Space');
+  runtime.update(0.1, ACTIVE_FRAME);
+  assert.ok(challenge.valveProgress > beforePause);
+  input.dispose();
 });
 
 test('sustained input completes repair and hands result to chapter director', () => {

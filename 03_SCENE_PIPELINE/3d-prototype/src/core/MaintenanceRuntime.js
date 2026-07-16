@@ -2,6 +2,18 @@ import { MAINTENANCE_PHASES } from './MaintenanceChallenge.js';
 
 const MAINTENANCE_ACTIONS = new Set(['probe-cable', 'start-weld', 'start-valve']);
 
+function isFocusPause({ hidden, modalOpen, controlsAvailable } = {}) {
+  return hidden === true || modalOpen === true || controlsAvailable !== true;
+}
+
+function hasFreshToolGesture(phase, controls = {}) {
+  if (phase === MAINTENANCE_PHASES.WELD) return controls.engaged === true;
+  if (phase === MAINTENANCE_PHASES.VALVE) {
+    return controls.pulling === true || controls.braced === true;
+  }
+  return true;
+}
+
 export function shouldTickMaintenance({
   active,
   hidden,
@@ -31,11 +43,15 @@ export class MaintenanceRuntime {
     this.posture = posture;
     this.active = false;
     this.completionSent = false;
+    this.focusPaused = false;
+    this.awaitingFreshToolInput = false;
   }
 
   start() {
     if (this.challenge.complete) return false;
     this.active = true;
+    this.focusPaused = false;
+    this.awaitingFreshToolInput = false;
     this.#setPosture('standing');
     this.ui.setMaintenanceActive?.(true);
     this.#sync();
@@ -79,18 +95,30 @@ export class MaintenanceRuntime {
       return this.challenge.snapshot();
     }
     const frameContext = context ?? {};
-    if (this.active && (
-      frameContext.hidden === true
-      || frameContext.modalOpen === true
-      || frameContext.controlsAvailable !== true
-    )) {
+    const focusPaused = this.active && isFocusPause(frameContext);
+    if (focusPaused) {
+      if (!this.focusPaused) {
+        this.focusPaused = true;
+        this.awaitingFreshToolInput = this.suspendsMovement();
+        this.input.releaseTransient?.();
+      }
       this.#setPosture('standing');
+      return this.challenge.snapshot();
     }
+    this.focusPaused = false;
     if (!shouldTickMaintenance({ active: this.active, delta, ...frameContext })) {
       return this.challenge.snapshot();
     }
 
     const controls = this.input.update(delta);
+    if (
+      this.awaitingFreshToolInput
+      && !hasFreshToolGesture(this.challenge.phase, controls)
+    ) {
+      this.#setPosture('standing');
+      return this.challenge.snapshot();
+    }
+    this.awaitingFreshToolInput = false;
     const result = this.challenge.update(delta, controls);
     if (result.softFailure) this.audio?.signal?.(result.softFailure);
     if (result.phaseChanged && this.challenge.phase === MAINTENANCE_PHASES.VALVE) this.audio?.signal?.('stable-weld');
@@ -170,6 +198,8 @@ export class MaintenanceRuntime {
     this.completionSent = true;
     this.input.setActive(false);
     this.active = false;
+    this.focusPaused = false;
+    this.awaitingFreshToolInput = false;
     this.ui.setMaintenanceActive?.(false);
     this.director.completeMaintenance(this.challenge.snapshot());
     this.#setPosture('standing');
