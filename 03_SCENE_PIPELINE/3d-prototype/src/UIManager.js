@@ -2,6 +2,14 @@ export function shouldToggleWristband({ code, gameActive, interactiveTarget }) {
   return code === 'Tab' && gameActive === true && interactiveTarget !== true;
 }
 
+export function syncReducedMotion(enabled, { controller, world, ui } = {}) {
+  const active = enabled === true;
+  controller?.setReducedMotion?.(active);
+  world?.setReducedMotion?.(active);
+  ui?.setReducedMotion?.(active);
+  return active;
+}
+
 export const UI_COPY = Object.freeze({
   resident: '居民編號：D9-4417，林燼',
   audit: ['歷史欠額：二十七點', '新增戰備附加稅：九點', '最低生存貢獻需求：四十點', '限期：七十二小時'],
@@ -123,6 +131,12 @@ export class UIManager {
     this.maintenanceTool.hidden = !active;
     this.crosshair.hidden = active;
     if (active) this.hideInteraction();
+  }
+
+  setReducedMotion(active) {
+    const enabled = active === true;
+    document.getElementById('motion-toggle').setAttribute('aria-pressed', String(enabled));
+    document.documentElement.classList.toggle('reduced-motion', enabled);
   }
 
   renderMaintenance(state) {

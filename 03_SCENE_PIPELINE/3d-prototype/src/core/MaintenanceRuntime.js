@@ -19,13 +19,16 @@ export function shouldTickMaintenance({
 }
 
 export class MaintenanceRuntime {
-  constructor({ challenge, input, ui, world, director, audio = null }) {
+  constructor({ challenge, input, ui, world, director, audio = null, posture = null }) {
     this.challenge = challenge;
     this.input = input;
     this.ui = ui;
     this.world = world;
     this.director = director;
     this.audio = audio;
+    // Narrow render-side port: the maintenance state machine never imports or
+    // reaches into the first-person controller.
+    this.posture = posture;
     this.active = false;
     this.completionSent = false;
   }
@@ -33,6 +36,7 @@ export class MaintenanceRuntime {
   start() {
     if (this.challenge.complete) return false;
     this.active = true;
+    this.#setPosture('standing');
     this.ui.setMaintenanceActive?.(true);
     this.#sync();
     return true;
@@ -60,6 +64,7 @@ export class MaintenanceRuntime {
     this.input.setActive(true);
     this.ui.setMaintenanceActive?.(true);
     if (action === 'start-valve') this.audio?.signal?.('valve-strain');
+    this.#setPosture('maintenance');
     return { handled: true, ok: true };
   }
 
@@ -70,13 +75,26 @@ export class MaintenanceRuntime {
   }
 
   update(delta, context) {
-    if (!shouldTickMaintenance({ active: this.active, delta, ...context })) return this.challenge.snapshot();
+    if (!Number.isFinite(delta) || delta <= 0 || delta > 0.12) {
+      return this.challenge.snapshot();
+    }
+    const frameContext = context ?? {};
+    if (this.active && (
+      frameContext.hidden === true
+      || frameContext.modalOpen === true
+      || frameContext.controlsAvailable !== true
+    )) {
+      this.#setPosture('standing');
+    }
+    if (!shouldTickMaintenance({ active: this.active, delta, ...frameContext })) {
+      return this.challenge.snapshot();
+    }
 
     const controls = this.input.update(delta);
     const result = this.challenge.update(delta, controls);
     if (result.softFailure) this.audio?.signal?.(result.softFailure);
     if (result.phaseChanged && this.challenge.phase === MAINTENANCE_PHASES.VALVE) this.audio?.signal?.('stable-weld');
-    this.#sync();
+    this.#sync(controls);
     this.#finishIfComplete();
     return this.challenge.snapshot();
   }
@@ -100,7 +118,7 @@ export class MaintenanceRuntime {
     for (let frame = 0; frame < 1400 && this.challenge.phase === MAINTENANCE_PHASES.WELD; frame += 1) {
       this.challenge.update(0.1, { engaged: true, alignment: this.challenge.weldTarget });
     }
-    this.#sync();
+    this.#sync({ braced: true });
     if (phase === MAINTENANCE_PHASES.VALVE) return this.challenge.phase === MAINTENANCE_PHASES.VALVE;
 
     for (let frame = 0; frame < 2200 && !this.challenge.complete; frame += 1) {
@@ -109,7 +127,7 @@ export class MaintenanceRuntime {
         braced: true,
       });
     }
-    this.#sync();
+    this.#sync({ braced: true });
     this.#finishIfComplete();
     return this.challenge.complete;
   }
@@ -138,11 +156,13 @@ export class MaintenanceRuntime {
     return result?.softFailure === 'weld-overheat';
   }
 
-  #sync() {
+  #sync(controls = null) {
     const snapshot = this.challenge.snapshot();
     this.ui.renderMaintenance?.(snapshot);
-    this.world.applyMaintenance?.(snapshot);
+    const feedback = this.world.applyMaintenance?.(snapshot);
     this.audio?.setMaintenanceState?.(snapshot);
+    if (feedback?.cameraImpulse) this.posture?.addCameraImpulse?.(feedback.cameraImpulse);
+    this.#syncPosture(controls);
   }
 
   #finishIfComplete() {
@@ -152,5 +172,26 @@ export class MaintenanceRuntime {
     this.active = false;
     this.ui.setMaintenanceActive?.(false);
     this.director.completeMaintenance(this.challenge.snapshot());
+    this.#setPosture('standing');
+  }
+
+  #syncPosture(controls = null) {
+    if (!this.active || this.challenge.complete || this.input.active !== true) {
+      this.#setPosture('standing');
+      return;
+    }
+    if (this.challenge.phase === MAINTENANCE_PHASES.WELD) {
+      this.#setPosture('maintenance');
+      return;
+    }
+    if (this.challenge.phase === MAINTENANCE_PHASES.VALVE) {
+      this.#setPosture(controls?.braced === true ? 'braced' : 'maintenance');
+      return;
+    }
+    this.#setPosture('standing');
+  }
+
+  #setPosture(mode) {
+    this.posture?.setPosture?.(mode);
   }
 }

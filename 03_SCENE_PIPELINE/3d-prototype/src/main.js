@@ -4,7 +4,7 @@ import { FirstPersonController, shouldEnableMovement } from './core/FirstPersonC
 import { InteractionSystem } from './core/InteractionSystem.js';
 import { PrologueState } from './core/PrologueState.js';
 import { PrologueDirector } from './core/PrologueDirector.js';
-import { UIManager } from './UIManager.js';
+import { syncReducedMotion, UIManager } from './UIManager.js';
 import { AudioDirector, shouldPauseAudio } from './core/AudioDirector.js';
 import { QualityManager } from './core/QualityManager.js';
 import { createPageHideHandler } from './core/PageLifecycle.js';
@@ -36,7 +36,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const world = new MothershipWorld(scene, { qualityTier: quality.tier, reducedMotion });
 world.createEnvironment(renderer);
 const sampleSceneMetrics = metricsEnabled ? createSceneMetricsSampler(world.scene) : null;
-const controller = new FirstPersonController(camera, renderer.domElement);
+const controller = new FirstPersonController(camera, renderer.domElement, { reducedMotion });
 const audio = new AudioDirector();
 let fallbackActive = false;
 let hasStarted = false;
@@ -64,8 +64,9 @@ function requestControl() {
 const ui = new UIManager({
   onResume: requestControl,
   onMute: (muted) => audio.setMuted(muted),
-  onMotion: (enabled) => world.setReducedMotion(enabled),
+  onMotion: (enabled) => syncReducedMotion(enabled, { controller, world, ui }),
 });
+syncReducedMotion(reducedMotion, { controller, world, ui });
 const state = new PrologueState();
 const revealDirector = new ScaleRevealDirector();
 const director = new PrologueDirector({ state, world, ui, controller, audio, revealDirector });
@@ -78,6 +79,7 @@ const maintenanceRuntime = new MaintenanceRuntime({
   world,
   director,
   audio,
+  posture: controller,
 });
 const interaction = new InteractionSystem(camera, {
   onPrompt: (target) => {
@@ -179,6 +181,8 @@ function animate() {
       audio.signal('spotlight-bend');
     }
     controller.setBounds({ minZ: revealSnapshot.traversalOpen ? -205 : -142 });
+    controller.setCollisionBlockerEnabled('airlock-inner-door', !revealSnapshot.traversalOpen);
+    controller.setCollisionBlockerEnabled('airlock-outer-door', !revealSnapshot.traversalOpen);
   }
   const canMove = shouldEnableMovement({
     locked: document.pointerLockElement === renderer.domElement,
@@ -201,6 +205,7 @@ function animate() {
     window.__NOVELVERSE_METRICS__ = {
       scene: sceneMetrics.graph,
       renderer: sampleRendererInfo(renderer, sceneMetrics.activeLights),
+      controller: controller.snapshot(),
     };
   }
 }

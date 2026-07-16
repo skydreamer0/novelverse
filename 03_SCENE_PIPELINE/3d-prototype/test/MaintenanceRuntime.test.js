@@ -23,10 +23,19 @@ function setup() {
     setMaintenanceActive: (value) => calls.push(['ui-active', value]),
     renderMaintenance: (value) => calls.push(['ui-render', value.phase]),
   };
-  const world = { applyMaintenance: (value) => calls.push(['world', value.phase]) };
+  const world = {
+    applyMaintenance(value) {
+      calls.push(['world', value.phase]);
+      return value.lastSoftFailure === 'valve-slip' ? { cameraImpulse: 0.65 } : { cameraImpulse: 0 };
+    },
+  };
+  const posture = {
+    setPosture: (value) => calls.push(['posture', value]),
+    addCameraImpulse: (value) => calls.push(['impulse', value]),
+  };
   const director = { completeMaintenance: (value) => { calls.push(['complete', value]); return { ok: true }; } };
   const audio = { signal: (value) => calls.push(['audio', value]) };
-  const runtime = new MaintenanceRuntime({ challenge, input, ui, world, director, audio });
+  const runtime = new MaintenanceRuntime({ challenge, input, ui, world, director, audio, posture });
   return { calls, challenge, input, runtime };
 }
 
@@ -47,6 +56,8 @@ test('probe action preserves cable identity and starts sustained welding', () =>
   assert.equal(result.ok, true);
   assert.equal(challenge.phase, MAINTENANCE_PHASES.WELD);
   assert.equal(runtime.suspendsMovement(), true);
+  assert.equal(calls.at(-1)[0], 'posture');
+  assert.equal(calls.at(-1)[1], 'maintenance');
   assert.ok(calls.some(([type, value]) => type === 'audio' && value === 'probe-pulse'));
 });
 
@@ -77,13 +88,42 @@ test('aiming the probe updates the diegetic signal meter', () => {
 });
 
 test('hidden page does not consume maintenance time', () => {
-  const { challenge, runtime } = setup();
+  const { calls, challenge, runtime } = setup();
   runtime.start();
   const before = challenge.elapsed;
 
   runtime.update(0.1, { hidden: true, modalOpen: false, controlsAvailable: true });
 
   assert.equal(challenge.elapsed, before);
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
+});
+
+test('modal and control-loss pauses restore standing and valid input resumes tool posture', () => {
+  const { calls, runtime } = setup();
+  runtime.start();
+  runtime.handleAction('probe-cable', { cableId: 'cable-c' });
+
+  runtime.update(0.1, { hidden: false, modalOpen: true, controlsAvailable: true });
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
+  runtime.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: false });
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
+  runtime.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: true });
+  assert.deepEqual(calls.at(-1), ['posture', 'maintenance']);
+});
+
+test('invalid maintenance deltas preserve the current sustained tool posture', () => {
+  const { calls, challenge, runtime } = setup();
+  runtime.start();
+  runtime.handleAction('probe-cable', { cableId: 'cable-c' });
+  const elapsed = challenge.elapsed;
+
+  for (const delta of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
+    const before = calls.length;
+    runtime.update(delta, { hidden: true, modalOpen: true, controlsAvailable: false });
+    assert.equal(calls.length, before);
+    assert.equal(challenge.elapsed, elapsed);
+  }
+  assert.deepEqual(calls.at(-1), ['posture', 'maintenance']);
 });
 
 test('sustained input completes repair and hands result to chapter director', () => {
@@ -98,15 +138,50 @@ test('sustained input completes repair and hands result to chapter director', ()
   assert.equal(challenge.complete, true);
   assert.equal(runtime.suspendsMovement(), false);
   assert.ok(calls.some(([type]) => type === 'complete'));
+  assert.deepEqual(calls.at(-1), ['posture', 'standing']);
 });
 
 test('QA phase preparation uses normal challenge transitions', () => {
-  const { challenge, runtime } = setup();
+  const { calls, challenge, runtime } = setup();
   runtime.start();
 
   assert.equal(runtime.prepareQaPhase('valve'), true);
   assert.equal(challenge.phase, MAINTENANCE_PHASES.VALVE);
+  assert.deepEqual(calls.at(-1), ['posture', 'braced']);
   assert.equal(runtime.prepareQaPhase('unknown'), false);
+});
+
+test('valve posture follows real brace input and returns to maintenance on release', () => {
+  const { calls, input, runtime } = setup();
+  runtime.start();
+  runtime.prepareQaPhase(MAINTENANCE_PHASES.VALVE);
+
+  input.update = () => ({
+    active: true,
+    pulling: false,
+    braced: false,
+  });
+  runtime.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: true });
+  assert.deepEqual(calls.at(-1), ['posture', 'maintenance']);
+
+  input.update = () => ({
+    active: true,
+    pulling: false,
+    braced: true,
+  });
+  runtime.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: true });
+  assert.deepEqual(calls.at(-1), ['posture', 'braced']);
+});
+
+test('physical feedback reaches the controller only through the camera impulse port', () => {
+  const { calls, challenge, runtime } = setup();
+  runtime.start();
+  challenge.lastSoftFailure = 'valve-slip';
+  challenge.failureCount += 1;
+
+  runtime.setProbeTarget(null);
+
+  assert.ok(calls.some(([type, value]) => type === 'impulse' && value === 0.65));
 });
 
 test('QA condition preparation preserves real soft-failure and assistance rules', () => {
