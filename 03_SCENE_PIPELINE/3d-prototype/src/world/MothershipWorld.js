@@ -198,6 +198,7 @@ export class MothershipWorld {
       interactables: [],
       handles: this.deployment.handles,
     });
+    this.#applyEnvironmentMaterialPolicy();
 
     const palette = this.surfaceLibrary.palette;
     const foundationLight = new THREE.HemisphereLight(palette.exteriorCold, 0x020405, 0.22);
@@ -377,6 +378,21 @@ export class MothershipWorld {
     return zone;
   }
 
+  #applyEnvironmentMaterialPolicy() {
+    const excluded = new Set([this.materials.auditPaper]);
+    const applied = new Set();
+    this.sceneObjects.forEach((root) => {
+      root.traverse?.((object) => {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach((material) => {
+          if (!material || excluded.has(material) || applied.has(material)) return;
+          this.surfaceLibrary.applyEnvironmentIntensity(material);
+          applied.add(material);
+        });
+      });
+    });
+  }
+
   getInteractables() {
     return this.interactables;
   }
@@ -403,7 +419,6 @@ export class MothershipWorld {
     const environment = this.surfaceLibrary.createEnvironment(renderer);
     if (!environment) return null;
     this.scene.environment = environment;
-    this.scene.environmentIntensity = this.surfaceProfile.environmentIntensity;
     return environment;
   }
 
@@ -412,7 +427,6 @@ export class MothershipWorld {
     this.disposed = true;
     if (this.scene.environment === this.surfaceLibrary.environment) {
       this.scene.environment = null;
-      this.scene.environmentIntensity = 1;
     }
     const pooled = new Set([
       ...this.resourcePool.geometries.values(),

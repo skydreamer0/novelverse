@@ -44,7 +44,10 @@ function buildForeground(materials, pool) {
   root.add(rails, railPosts);
 
   const umbilicals = new THREE.Group();
-  const cableMaterial = new THREE.MeshStandardMaterial({ color: 0x1b2326, roughness: 0.94, metalness: 0.38 });
+  const cableMaterial = materials.hullDark.clone();
+  cableMaterial.color.setHex(0x1b2326);
+  cableMaterial.roughness = 0.94;
+  cableMaterial.metalness = 0.38;
   for (let i = 0; i < 5; i += 1) {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-4.6 + i * 0.32, 1.15 + i * 0.08, -147),

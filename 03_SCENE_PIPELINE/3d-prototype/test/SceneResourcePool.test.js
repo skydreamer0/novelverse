@@ -228,7 +228,6 @@ test('MothershipWorld idempotently disposes pooled and explicitly owned resource
     dispose() {},
   };
   scene.environment = world.surfaceLibrary.ownEnvironmentTarget(environmentTarget);
-  scene.environmentIntensity = world.surfaceProfile.environmentIntensity;
   const resources = new Set([
     ...world.resourcePool.geometries.values(),
     ...world.resourcePool.materials.values(),
@@ -258,10 +257,32 @@ test('MothershipWorld idempotently disposes pooled and explicitly owned resource
     assert.equal(count, 1, `${resource.type ?? 'environment target'} must be disposed exactly once`);
   });
   assert.equal(scene.environment, null);
-  assert.equal(scene.environmentIntensity, 1);
+  assert.equal(Object.hasOwn(scene, 'environmentIntensity'), false);
   assert.equal(world.surfaceLibrary.disposed, true);
   assert.equal(world.sceneObjects.every(({ parent }) => parent === null), true);
   assert.equal(world.interactables.length, 0);
   assert.equal(world.resourcePool.geometries.size, 0);
   assert.equal(world.resourcePool.materials.size, 0);
+});
+
+test('world uses supported material environment intensity without decorating excluded beacons', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const cable = world.deployment.handles.umbilicals.children[0];
+  const beacon = world.deployment.handles.navigationLights[0];
+
+  assert.equal(cable.material.envMapIntensity, world.surfaceProfile.environmentIntensity);
+  assert.strictEqual(cable.material.map, world.surfaceLibrary.grimeTexture);
+  assert.equal(beacon.material.envMapIntensity, world.surfaceProfile.environmentIntensity);
+  assert.equal(beacon.material.map, null, 'status beacons must not receive structural grime');
+  assert.equal(world.materials.auditPaper.map, null);
+  assert.equal(world.materials.blueArc.map, null);
+
+  const environmentTarget = { texture: new THREE.Texture(), dispose() {} };
+  scene.environment = world.surfaceLibrary.ownEnvironmentTarget(environmentTarget);
+  world.dispose();
+
+  assert.equal(scene.environment, null);
+  assert.equal(Object.hasOwn(scene, 'environmentIntensity'), false);
 });

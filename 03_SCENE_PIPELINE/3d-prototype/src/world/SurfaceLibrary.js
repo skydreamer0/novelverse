@@ -219,9 +219,16 @@ export class SurfaceLibrary {
     material.map = this.grimeTexture;
     if ('roughnessMap' in material) material.roughnessMap = this.ormTexture;
     if ('metalnessMap' in material) material.metalnessMap = this.ormTexture;
-    if ('envMapIntensity' in material) material.envMapIntensity = this.profile.environmentIntensity;
+    this.applyEnvironmentIntensity(material);
     material.userData.surfaceSemantic = semantic;
     material.needsUpdate = true;
+    return material;
+  }
+
+  applyEnvironmentIntensity(material) {
+    if (material && 'envMapIntensity' in material) {
+      material.envMapIntensity = this.profile.environmentIntensity;
+    }
     return material;
   }
 

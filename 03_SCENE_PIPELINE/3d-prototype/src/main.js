@@ -7,6 +7,7 @@ import { PrologueDirector } from './core/PrologueDirector.js';
 import { UIManager } from './UIManager.js';
 import { AudioDirector, shouldPauseAudio } from './core/AudioDirector.js';
 import { QualityManager } from './core/QualityManager.js';
+import { createPageHideHandler } from './core/PageLifecycle.js';
 import { applyQaScene } from './dev/QaScene.js';
 import { MaintenanceChallenge } from './core/MaintenanceChallenge.js';
 import { MaintenanceInput } from './core/MaintenanceInput.js';
@@ -216,5 +217,5 @@ function teardown() {
   renderer.dispose();
 }
 
-addEventListener('pagehide', teardown, { once: true });
+addEventListener('pagehide', createPageHideHandler(teardown));
 if (import.meta.hot) import.meta.hot.dispose(teardown);
