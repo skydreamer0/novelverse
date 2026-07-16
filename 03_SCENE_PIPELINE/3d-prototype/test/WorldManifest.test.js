@@ -104,6 +104,12 @@ test('maintenance hero workspace is layered behind equal cable hardware and keep
     { minX: collider.minX, maxX: collider.maxX, minZ: collider.minZ, maxZ: collider.maxZ },
     bay.layout.consoleBounds,
   );
+  const visibleRecessBounds = new THREE.Box3().setFromObject(recess);
+  assert.ok(collider.minX <= visibleRecessBounds.min.x, 'collider must cover the visible port edge');
+  assert.ok(collider.maxX >= visibleRecessBounds.max.x, 'collider must cover the visible starboard edge');
+  assert.ok(collider.minZ <= visibleRecessBounds.min.z, 'collider must cover the visible rear edge');
+  assert.ok(collider.maxZ >= visibleRecessBounds.max.z, 'collider must cover the visible front lip');
+  assert.ok(bay.layout.aisleBounds.maxX - bay.layout.aisleBounds.minX >= 3.6);
 
   const socketSizes = ['a', 'b', 'c'].map((id) => {
     const mesh = bay.root.getObjectByName(`cable-socket-${id}`);

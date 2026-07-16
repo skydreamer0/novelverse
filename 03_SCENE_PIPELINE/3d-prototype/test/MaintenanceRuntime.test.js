@@ -79,6 +79,59 @@ test('runtime pauses for hidden pages, modal UI, and suspended controls', () => 
   assert.equal(shouldTickMaintenance({ active: true, hidden: false, modalOpen: false, controlsAvailable: true, delta: 0.5 }), false);
 });
 
+test('paused maintenance actions are consumed without mutating state or reapplying the world', () => {
+  const pauseContexts = [
+    { ...ACTIVE_FRAME, hidden: true },
+    { ...ACTIVE_FRAME, modalOpen: true },
+    { ...ACTIVE_FRAME, controlsAvailable: false },
+  ];
+
+  for (const context of pauseContexts) {
+    const { calls, challenge, runtime } = setup();
+    runtime.start();
+    assert.equal(runtime.syncPauseState(context), true);
+    const before = challenge.snapshot();
+    const worldCalls = calls.filter(([type]) => type === 'world').length;
+
+    assert.deepEqual(runtime.handleAction('probe-cable', { cableId: 'cable-c' }), {
+      handled: true,
+      ok: false,
+      reason: 'paused',
+    });
+    assert.deepEqual(challenge.snapshot(), before);
+    assert.equal(calls.filter(([type]) => type === 'world').length, worldCalls);
+  }
+
+  const inactive = setup();
+  const before = inactive.challenge.snapshot();
+  assert.deepEqual(inactive.runtime.handleAction('probe-cable', { cableId: 'cable-c' }), {
+    handled: true,
+    ok: false,
+    reason: 'paused',
+  });
+  assert.deepEqual(inactive.challenge.snapshot(), before);
+  assert.equal(inactive.calls.some(([type]) => type === 'world'), false);
+});
+
+test('focus pause clears the probe target and blocks paused or inactive probe refreshes', () => {
+  const active = setup();
+  active.runtime.start();
+  active.runtime.setProbeTarget({ cableId: 'cable-c', distance: 1.4 });
+  assert.ok(active.challenge.signalStrength > 0);
+
+  const worldCalls = active.calls.filter(([type]) => type === 'world').length;
+  assert.equal(active.runtime.syncPauseState({ ...ACTIVE_FRAME, hidden: true }), true);
+  assert.equal(active.challenge.signalStrength, 0);
+  assert.equal(active.runtime.setProbeTarget({ cableId: 'cable-c', distance: 0.2 }), 0);
+  assert.equal(active.challenge.signalStrength, 0);
+  assert.equal(active.calls.filter(([type]) => type === 'world').length, worldCalls);
+
+  const inactive = setup();
+  assert.equal(inactive.runtime.setProbeTarget({ cableId: 'cable-c', distance: 0.2 }), 0);
+  assert.equal(inactive.challenge.signalStrength, 0);
+  assert.equal(inactive.calls.some(([type]) => type === 'world'), false);
+});
+
 test('probe action preserves cable identity and starts sustained welding', () => {
   const { calls, challenge, runtime } = setup();
   runtime.start();

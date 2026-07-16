@@ -59,7 +59,10 @@ export class MaintenanceRuntime {
   }
 
   handleAction(action, payload = {}) {
-    if (!this.active || !MAINTENANCE_ACTIONS.has(action)) return { handled: false, ok: false };
+    if (!MAINTENANCE_ACTIONS.has(action)) return { handled: false, ok: false };
+    if (!this.active || this.focusPaused) {
+      return { handled: true, ok: false, reason: 'paused' };
+    }
 
     if (action === 'probe-cable') {
       const cableId = payload.cableId ?? payload.id;
@@ -85,6 +88,7 @@ export class MaintenanceRuntime {
   }
 
   setProbeTarget(target) {
+    if (!this.active || this.focusPaused) return 0;
     const signal = this.challenge.updateProbeSignal(target?.cableId ?? target?.id, target?.distance);
     if (this.active && this.challenge.phase === MAINTENANCE_PHASES.LOCATE) this.#sync();
     return signal;
@@ -96,6 +100,7 @@ export class MaintenanceRuntime {
       if (!this.focusPaused) {
         this.focusPaused = true;
         this.awaitingFreshToolInput = this.suspendsMovement();
+        this.challenge.updateProbeSignal(null, null);
         this.input.releaseTransient?.();
         this.#setPosture('standing');
       }
@@ -207,6 +212,7 @@ export class MaintenanceRuntime {
     this.active = false;
     this.focusPaused = false;
     this.awaitingFreshToolInput = false;
+    this.challenge.updateProbeSignal(null, null);
     this.ui.setMaintenanceActive?.(false);
     this.director.completeMaintenance(this.challenge.snapshot());
     this.#setPosture('standing');

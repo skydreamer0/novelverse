@@ -103,7 +103,7 @@ Automated evidence:
 - [x] Completion fills the local route amber-to-cyan over 0.9 seconds before the far power chain begins, then performs the terminal stage handoff.
 - [x] Low and high maintenance use two active analytic lights including the scene-owned rig, below the profile maximum of four.
 - [x] Maintenance root plus worst-case foreground graph stays below 80 meshes, 5,600 triangles, and 16 transparent objects.
-- [x] Full Node suite: 167/167 passing; production build succeeds with only the accepted Three.js chunk advisory.
+- [x] Full Node suite: 171/171 passing; production build succeeds with only the accepted Three.js chunk advisory.
 
 Browser visual QA handoff:
 

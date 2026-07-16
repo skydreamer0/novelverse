@@ -366,6 +366,29 @@ test('enabling reduced motion mid-failure snaps violent proxy and hardware motio
   world.dispose();
 });
 
+test('enabling reduced motion mid-spark caps the current peak and decays monotonically', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+  world.applyMaintenance({ phase: 'locate', complete: false, failureCount: 0, excludedCables: [] });
+  world.applyMaintenance(
+    { phase: 'locate', complete: false, failureCount: 1, lastSoftFailure: 'wrong-cable', excludedCables: ['cable-a'] },
+    { attemptedCableId: 'cable-a' },
+  );
+  assert.ok(world.maintenance.handles.sparkMaterial.emissiveIntensity > 0.25);
+
+  world.setReducedMotion(true);
+  let previous = world.maintenance.handles.sparkMaterial.emissiveIntensity;
+  assert.ok(previous <= 0.25);
+  for (let frame = 0; frame < 6; frame += 1) {
+    world.update(0.05);
+    const next = world.maintenance.handles.sparkMaterial.emissiveIntensity;
+    assert.ok(next <= previous + 1e-9, `${next} rebounded above ${previous}`);
+    previous = next;
+  }
+  world.dispose();
+});
+
 test('inactive maintenance and exterior ambient animation stays frozen', () => {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x10151a, 0.018);

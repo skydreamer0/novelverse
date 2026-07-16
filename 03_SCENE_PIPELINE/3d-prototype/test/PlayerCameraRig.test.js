@@ -136,6 +136,20 @@ test('maintenance collision follows the actually visible world stage', () => {
   ]);
 });
 
+test('maintenance console collision stops the player before the visible front lip', () => {
+  const collider = DEFAULT_COLLISION_BLOCKERS.find(({ id }) => id === 'maintenance-console-recess');
+  const radius = 0.3;
+  const resolved = resolveCapsuleAabbHorizontal(
+    { x: 0, z: -5.2 },
+    radius,
+    collider,
+    { x: 0, z: -4.9 },
+  );
+
+  assert.ok(Math.abs(resolved.z - (collider.maxZ + radius)) < 1e-9);
+  assert.ok(resolved.z > -5.31, 'capsule must remain in front of the visible lip');
+});
+
 test('chapter QA spawns remain outside every default collision primitive', () => {
   for (const name of [
     'maintenance-locate', 'maintenance-weld', 'maintenance-valve', 'maintenance-complete',

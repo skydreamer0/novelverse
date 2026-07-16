@@ -1,7 +1,7 @@
 const clamp01 = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
 
 const FAILURE_EVENTS = Object.freeze({
-  'wrong-cable': ['breaker-blackout', 'pressure-fog', 'directional-spark-burst'],
+  'wrong-cable': ['breaker-blackout', 'directional-spark-burst'],
   'weld-overheat': ['breaker-blackout', 'weld-spark-burst', 'pressure-fog', 'weld-close-flare', 'tool-recoil', 'cavity-smoke'],
   'valve-slip': ['valve-kick', 'pressure-pulse', 'brace-compression', 'gauge-needle-impulse'],
 });

@@ -14,7 +14,8 @@ test('wrong cable trips the breaker without erasing locate progress', () => {
   const feedback = deriveMaintenanceFeedback(previous, next);
 
   assert.ok(feedback.events.includes('breaker-blackout'));
-  assert.ok(feedback.events.includes('pressure-fog'));
+  assert.equal(feedback.events.includes('pressure-fog'), false);
+  assert.equal(feedback.fogBurst, 0);
   assert.deepEqual(feedback.excludedCables, ['cable-a']);
   assert.equal(feedback.powerSections, 0);
   assert.deepEqual(feedback.sparkBurst, {
@@ -71,6 +72,7 @@ test('weld overheat and valve slip produce distinct physical feedback', () => {
   assert.equal(overheat.weldFlare, 1);
   assert.equal(overheat.toolRecoil, 1);
   assert.equal(overheat.cavitySmoke, 1);
+  assert.equal(overheat.fogBurst, 1);
   assert.ok(slip.events.includes('valve-kick'));
   assert.equal(slip.cameraImpulse > 0, true);
   assert.equal(slip.braceCompression, 1);

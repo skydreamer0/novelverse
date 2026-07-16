@@ -189,6 +189,7 @@ export class MothershipWorld {
     this.maintenanceLocalRouteProgress = 0;
     this.maintenanceLocalRouteTarget = 0;
     this.maintenanceSparkElapsed = Number.POSITIVE_INFINITY;
+    this.maintenanceSparkPeakIntensity = 0;
     this.maintenanceWeldEffectElapsed = Number.POSITIVE_INFINITY;
     this.maintenanceValveEffectElapsed = Number.POSITIVE_INFINITY;
     this.maintenanceWeldFlare = 0;
@@ -592,10 +593,12 @@ export class MothershipWorld {
     this.maintenance.foreground.setReducedMotion(this.reducedMotion);
     if (this.reducedMotion) {
       this.maintenance.root.position.x = 0;
-      this.maintenance.handles.sparkMaterial.emissiveIntensity = Math.min(
+      this.maintenanceSparkPeakIntensity = Math.min(
+        this.maintenanceSparkPeakIntensity,
         this.maintenance.handles.sparkMaterial.emissiveIntensity,
         0.25,
       );
+      this.maintenance.handles.sparkMaterial.emissiveIntensity = this.maintenanceSparkPeakIntensity;
       this.maintenance.handles.weldFlare.material.emissiveIntensity = Math.min(
         this.maintenance.handles.weldFlare.material.emissiveIntensity,
         0.25,
@@ -637,7 +640,9 @@ export class MothershipWorld {
           feedback.sparkBurst.direction[2],
         );
         this.maintenance.handles.directionalSpark.visible = true;
-        this.maintenance.handles.sparkMaterial.emissiveIntensity = feedback.sparkBurst.intensity * 3.2;
+        this.maintenanceSparkPeakIntensity = feedback.sparkBurst.intensity
+          * (this.reducedMotion ? 1 : 3.2);
+        this.maintenance.handles.sparkMaterial.emissiveIntensity = this.maintenanceSparkPeakIntensity;
         this.maintenanceSparkElapsed = 0;
       }
     }
@@ -699,7 +704,7 @@ export class MothershipWorld {
       this.maintenance.handles.directionalSpark.visible = sparkLife > 0;
       this.maintenance.handles.directionalSpark.scale.setScalar(0.72 + sparkLife * 0.58);
       this.maintenance.handles.sparkMaterial.emissiveIntensity = sparkLife
-        * (this.reducedMotion ? 0.8 : 3.2);
+        * this.maintenanceSparkPeakIntensity;
       if (sparkLife === 0) this.maintenanceSparkElapsed = Number.POSITIVE_INFINITY;
     }
 
