@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addGratedFloor, statusLight } from './materials.js';
 import { createInstancedMesh } from './SceneResourcePool.js';
+import { SURFACE_PALETTE } from './SurfaceLibrary.js';
 
 export const EXTERIOR_QUALITY = Object.freeze({
   low: Object.freeze({ hullSections: 7, navigationLights: 18, stars: 360, maintenancePods: 2 }),
@@ -78,7 +79,7 @@ function buildForeground(materials, pool) {
   return { root, crewSilhouettes, umbilicals };
 }
 
-function buildMidground(materials, pool, config) {
+function buildMidground(materials, pool, config, palette) {
   const root = new THREE.Group();
   root.name = 'exterior-midground';
 
@@ -129,14 +130,12 @@ function buildMidground(materials, pool, config) {
     maintenancePods.push(pod);
   }
 
-  const workLights = [];
-  for (let i = 0; i < 3; i += 1) {
-    const beam = new THREE.SpotLight(0x83d8e8, 0, 62, Math.PI / 10, 0.55, 1.45);
-    beam.position.set(-14 + i * 14, 7 + i * 2.2, -164 - i * 9);
-    beam.target.position.set(-5 + i * 4, 12, -216 - i * 5);
-    root.add(beam, beam.target);
-    workLights.push(beam);
-  }
+  const workLight = new THREE.SpotLight(palette.exteriorCold, 0, 70, Math.PI / 9, 0.58, 1.45);
+  workLight.name = 'exterior-representative-work-light';
+  workLight.position.set(-8, 9.2, -170);
+  workLight.target.position.set(3, 12, -220);
+  root.add(workLight, workLight.target);
+  const workLights = [workLight];
 
   return { root, serviceTrain, maintenancePods, workLights };
 }
@@ -277,22 +276,25 @@ function buildFarHull(materials, pool, config) {
   return { root, shadowCards, hullStrips, crossRibs, navigationLights, d9PowerBand, stars };
 }
 
-export function buildExteriorScaleLayers(materials, pool, { qualityTier = 'high' } = {}) {
+export function buildExteriorScaleLayers(materials, pool, {
+  qualityTier = 'high',
+  palette = SURFACE_PALETTE,
+} = {}) {
   const config = EXTERIOR_QUALITY[qualityTier] ?? EXTERIOR_QUALITY.high;
   const root = new THREE.Group();
   root.name = 'exterior-scale-layers';
   const foreground = buildForeground(materials, pool);
-  const midground = buildMidground(materials, pool, config);
+  const midground = buildMidground(materials, pool, config, palette);
   const farHull = buildFarHull(materials, pool, config);
   root.add(foreground.root, midground.root, farHull.root);
 
-  const nearFill = new THREE.PointLight(0x8fc4d2, 380, 92, 1.3);
+  const nearFill = new THREE.PointLight(palette.exteriorCold, 420, 94, 1.35);
+  nearFill.name = 'exterior-cold-fill';
   nearFill.position.set(5, 5.5, -159);
-  const hullFill = new THREE.PointLight(0x587f94, 680, 126, 1.45);
-  hullFill.position.set(-16, 22, -222);
-  const workFill = new THREE.PointLight(0xd18c58, 260, 58, 1.6);
+  const workFill = new THREE.PointLight(palette.warmWork, 240, 58, 1.6);
+  workFill.name = 'exterior-warm-practical';
   workFill.position.set(14, 7, -178);
-  root.add(nearFill, hullFill, workFill);
+  root.add(nearFill, workFill);
 
   return {
     root,
@@ -308,7 +310,7 @@ export function buildExteriorScaleLayers(materials, pool, { qualityTier = 'high'
       navigationLights: farHull.navigationLights,
       d9PowerBand: farHull.d9PowerBand,
       stars: farHull.stars,
-      fillLights: [nearFill, hullFill, workFill],
+      fillLights: [nearFill, workFill],
     },
   };
 }

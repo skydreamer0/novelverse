@@ -1,22 +1,61 @@
 import * as THREE from 'three';
 import { createInstancedMesh } from './SceneResourcePool.js';
+import { SURFACE_PALETTE, SURFACE_PROFILES } from './SurfaceLibrary.js';
 
-export function createMaterials(pool) {
+export function createMaterials(pool, surfaceLibrary = null) {
+  const profile = surfaceLibrary?.profile ?? SURFACE_PROFILES.high;
+  const palette = surfaceLibrary?.palette ?? SURFACE_PALETTE;
+  const withEnvironment = (material) => {
+    if ('envMapIntensity' in material) material.envMapIntensity = profile.environmentIntensity;
+    return material;
+  };
+  const poolKeys = { hullDark: 'hull-dark', pipeCold: 'pipe-cold' };
+  const structural = (key, factory) => {
+    const material = pool.material(poolKeys[key] ?? key, factory);
+    return surfaceLibrary?.decorateMaterial(key, material) ?? material;
+  };
   return {
-    hull: pool.material('hull', () => new THREE.MeshStandardMaterial({ color: 0x343d42, roughness: 0.82, metalness: 0.74 })),
-    hullDark: pool.material('hull-dark', () => new THREE.MeshStandardMaterial({ color: 0x11171a, roughness: 0.92, metalness: 0.62 })),
-    rib: pool.material('rib', () => new THREE.MeshStandardMaterial({ color: 0x596166, roughness: 0.7, metalness: 0.8 })),
-    rust: pool.material('rust', () => new THREE.MeshStandardMaterial({ color: 0x4d2d1d, roughness: 0.94, metalness: 0.48 })),
-    pipe: pool.material('pipe', () => new THREE.MeshStandardMaterial({ color: 0x6b5b43, roughness: 0.78, metalness: 0.7 })),
-    pipeCold: pool.material('pipe-cold', () => new THREE.MeshStandardMaterial({ color: 0x344d58, roughness: 0.68, metalness: 0.74 })),
-    grate: pool.material('grate', () => new THREE.MeshStandardMaterial({ color: 0x20272a, roughness: 0.88, metalness: 0.84 })),
+    hull: structural('hull', () => new THREE.MeshStandardMaterial({ color: palette.exteriorHull, roughness: 0.84, metalness: 0.72 })),
+    hullDark: structural('hullDark', () => new THREE.MeshStandardMaterial({ color: palette.hullDark, roughness: 0.94, metalness: 0.58 })),
+    rib: structural('rib', () => new THREE.MeshStandardMaterial({ color: palette.hullRib, roughness: 0.74, metalness: 0.78 })),
+    rust: structural('rust', () => new THREE.MeshStandardMaterial({ color: palette.oxidizedSteel, roughness: 0.96, metalness: 0.42 })),
+    pipe: structural('pipe', () => new THREE.MeshStandardMaterial({ color: palette.utilityPipe, roughness: 0.82, metalness: 0.66 })),
+    pipeCold: structural('pipeCold', () => new THREE.MeshStandardMaterial({ color: palette.utilityPipeCold, roughness: 0.72, metalness: 0.7 })),
+    grate: structural('grate', () => new THREE.MeshStandardMaterial({ color: palette.floorGrate, roughness: 0.9, metalness: 0.8 })),
     auditPaper: pool.material('audit-paper', () => new THREE.MeshStandardMaterial({ color: 0x9b8b76, roughness: 1, side: THREE.DoubleSide })),
-    glass: pool.material('glass', () => new THREE.MeshPhysicalMaterial({ color: 0x77999b, transmission: 0.45, transparent: true, opacity: 0.44, roughness: 0.18, metalness: 0 })),
-    glassLow: pool.material('glass-low', () => new THREE.MeshStandardMaterial({ color: 0x5b777a, transparent: true, opacity: 0.58, roughness: 0.34, metalness: 0.12 })),
-    terminal: pool.material('terminal', () => new THREE.MeshStandardMaterial({ color: 0x071417, emissive: 0x0b5360, emissiveIntensity: 1.4, roughness: 0.3 })),
+    glass: pool.material('glass', () => withEnvironment(profile.transmission
+      ? new THREE.MeshPhysicalMaterial({
+        color: palette.marketGlass,
+        emissive: palette.marketPurple,
+        emissiveIntensity: 0.32,
+        transmission: 0.38,
+        transparent: true,
+        opacity: 0.5,
+        roughness: 0.22,
+        metalness: 0,
+      })
+      : new THREE.MeshStandardMaterial({
+        color: palette.marketGlass,
+        emissive: palette.marketPurple,
+        emissiveIntensity: 0.42,
+        transparent: true,
+        opacity: 0.62,
+        roughness: 0.38,
+        metalness: 0.1,
+      }))),
+    glassLow: pool.material('glass-low', () => withEnvironment(new THREE.MeshStandardMaterial({
+      color: palette.marketGlass,
+      emissive: palette.marketPurple,
+      emissiveIntensity: 0.42,
+      transparent: true,
+      opacity: 0.62,
+      roughness: 0.38,
+      metalness: 0.1,
+    }))),
+    terminal: pool.material('terminal', () => new THREE.MeshStandardMaterial({ color: 0x061315, emissive: palette.terminalInstitutional, emissiveIntensity: 0.72, roughness: 0.34 })),
     fracture: pool.material('fracture', () => new THREE.MeshBasicMaterial({ color: 0x000103, side: THREE.DoubleSide })),
-    blueArc: pool.material('blue-arc', () => new THREE.MeshBasicMaterial({ color: 0xa8eaff, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending })),
-    purple: pool.material('purple', () => new THREE.MeshStandardMaterial({ color: 0x25182f, emissive: 0x4a175c, emissiveIntensity: 1.4, roughness: 0.48 })),
+    blueArc: pool.material('blue-arc', () => new THREE.MeshBasicMaterial({ color: palette.fractureCore, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending })),
+    purple: pool.material('purple', () => new THREE.MeshStandardMaterial({ color: 0x211628, emissive: palette.marketPurple, emissiveIntensity: 0.86, roughness: 0.54 })),
   };
 }
 

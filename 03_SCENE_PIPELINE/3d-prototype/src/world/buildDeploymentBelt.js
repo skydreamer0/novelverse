@@ -92,7 +92,11 @@ function buildAirlock(materials, pool) {
   return { root: airlock, door, warningLights, fogPlanes };
 }
 
-export function buildDeploymentBelt(materials, pool, { qualityTier = 'high', reducedMotion = false } = {}) {
+export function buildDeploymentBelt(materials, pool, {
+  qualityTier = 'high',
+  reducedMotion = false,
+  palette,
+} = {}) {
   const root = new THREE.Group();
   root.name = 'deployment-belt';
   addGratedFloor(root, -125, 48, materials.grate, pool);
@@ -123,7 +127,7 @@ export function buildDeploymentBelt(materials, pool, { qualityTier = 'high', red
   control.position.set(3.2, 1.25, -140.8);
   root.add(control);
 
-  const exterior = buildExteriorScaleLayers(materials, pool, { qualityTier });
+  const exterior = buildExteriorScaleLayers(materials, pool, { qualityTier, palette });
 
   const fracture = buildFractureWound({ qualityTier, reducedMotion });
   fracture.root.position.set(0, 11.5, -210);

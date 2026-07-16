@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createMaterials } from './materials.js';
 import { SceneResourcePool } from './SceneResourcePool.js';
+import { SurfaceLibrary, configureShadowForProfile } from './SurfaceLibrary.js';
 import { buildMaintenanceBay } from './buildMaintenanceBay.js';
 import { buildTerminalCorridor } from './buildTerminalCorridor.js';
 import { buildBlackMarket } from './buildBlackMarket.js';
@@ -124,7 +125,7 @@ export const WORLD_MANIFEST = Object.freeze({
   exteriorHullStrips: 9,
   exteriorHullSeams: 9,
   exteriorFillLights: 2,
-  exteriorFillIntensity: 800,
+  exteriorFillIntensity: 660,
   airlockPlane: 'xy',
   exterior: {
     layers: ['foreground', 'midground', 'far-hull'],
@@ -161,7 +162,9 @@ export class MothershipWorld {
   constructor(scene, { qualityTier = 'high', reducedMotion = false } = {}) {
     this.scene = scene;
     this.resourcePool = new SceneResourcePool();
-    this.materials = createMaterials(this.resourcePool);
+    this.surfaceLibrary = new SurfaceLibrary(qualityTier);
+    this.surfaceProfile = this.surfaceLibrary.profile;
+    this.materials = createMaterials(this.resourcePool, this.surfaceLibrary);
     this.interactables = [];
     this.sceneObjects = [];
     this.disposed = false;
@@ -180,29 +183,104 @@ export class MothershipWorld {
 
     this.maintenance = this.#add(buildMaintenanceBay(this.materials, this.resourcePool));
     this.terminal = this.#add(buildTerminalCorridor(this.materials, this.resourcePool));
-    this.market = this.#add(buildBlackMarket(this.materials, this.resourcePool, { qualityTier }));
-    this.deployment = this.#add(buildDeploymentBelt(this.materials, this.resourcePool, { qualityTier, reducedMotion }));
+    this.market = this.#add(buildBlackMarket(this.materials, this.resourcePool, {
+      qualityTier,
+      surfaceProfile: this.surfaceProfile,
+      palette: this.surfaceLibrary.palette,
+    }));
+    this.deployment = this.#add(buildDeploymentBelt(this.materials, this.resourcePool, {
+      qualityTier,
+      reducedMotion,
+      palette: this.surfaceLibrary.palette,
+    }));
     this.exterior = this.#add({
       root: this.deployment.exteriorRoot,
       interactables: [],
       handles: this.deployment.handles,
     });
 
-    const ambientLight = new THREE.AmbientLight(0x31404a, 0.38);
-    this.scene.add(ambientLight);
-    this.sceneObjects.push(ambientLight);
-    this.maintenanceLight = new THREE.PointLight(0xe09a58, 2.1, 26);
-    this.maintenanceLight.position.set(0, 3.8, 2);
-    this.scene.add(this.maintenanceLight);
-    this.sceneObjects.push(this.maintenanceLight);
-    const corridorLight = new THREE.PointLight(0x76949a, 1.5, 45);
-    corridorLight.position.set(0, 3.4, -40);
-    this.scene.add(corridorLight);
-    this.sceneObjects.push(corridorLight);
-    const exteriorLight = new THREE.DirectionalLight(0x95b9cf, 2.2);
-    exteriorLight.position.set(30, 50, -120);
-    this.scene.add(exteriorLight);
-    this.sceneObjects.push(exteriorLight);
+    const palette = this.surfaceLibrary.palette;
+    const foundationLight = new THREE.HemisphereLight(palette.exteriorCold, 0x020405, 0.22);
+    foundationLight.name = 'mothership-nonanalytic-foundation';
+    this.scene.add(foundationLight);
+    this.sceneObjects.push(foundationLight);
+
+    this.maintenanceLight = new THREE.SpotLight(
+      palette.maintenanceTask,
+      105,
+      34,
+      Math.PI / 3.4,
+      0.68,
+      1.35,
+    );
+    this.maintenanceLight.name = 'maintenance-task-key';
+    this.maintenanceLight.position.set(2.5, 5.4, 3.5);
+    this.maintenanceLight.target.position.set(0, 1.1, -5.5);
+    this.maintenanceLight.userData.baseIntensity = this.maintenanceLight.intensity;
+    configureShadowForProfile(this.maintenanceLight, this.surfaceProfile, {
+      mapSize: 1024,
+      near: 0.45,
+      far: 38,
+    });
+    const maintenanceFill = new THREE.PointLight(palette.exteriorCold, 34, 24, 1.65);
+    maintenanceFill.name = 'maintenance-cold-equipment-fill';
+    maintenanceFill.position.set(-3.2, 2.4, -8.5);
+    this.scene.add(this.maintenanceLight, this.maintenanceLight.target, maintenanceFill);
+    this.sceneObjects.push(this.maintenanceLight, this.maintenanceLight.target, maintenanceFill);
+
+    const corridorLight = new THREE.SpotLight(
+      palette.terminalInstitutional,
+      92,
+      46,
+      Math.PI / 3.2,
+      0.72,
+      1.4,
+    );
+    corridorLight.name = 'terminal-institutional-key';
+    corridorLight.position.set(1.5, 5.6, -30);
+    corridorLight.target.position.set(0, 1.4, -44);
+    configureShadowForProfile(corridorLight, this.surfaceProfile, {
+      mapSize: 768,
+      near: 0.5,
+      far: 50,
+    });
+    this.scene.add(corridorLight, corridorLight.target);
+    this.sceneObjects.push(corridorLight, corridorLight.target);
+
+    const deploymentLight = new THREE.SpotLight(
+      palette.maintenanceTask,
+      118,
+      34,
+      Math.PI / 3.5,
+      0.66,
+      1.4,
+    );
+    deploymentLight.name = 'deployment-airlock-key';
+    deploymentLight.position.set(-2.5, 7, -132);
+    deploymentLight.target.position.set(0, 2.7, -143);
+    configureShadowForProfile(deploymentLight, this.surfaceProfile, {
+      mapSize: 1024,
+      near: 0.5,
+      far: 38,
+    });
+    this.scene.add(deploymentLight, deploymentLight.target);
+    this.sceneObjects.push(deploymentLight, deploymentLight.target);
+
+    const exteriorLight = new THREE.DirectionalLight(palette.exteriorCold, 1.35);
+    exteriorLight.name = 'exterior-cold-hull-key';
+    exteriorLight.position.set(28, 42, -158);
+    exteriorLight.target.position.set(0, 9, -214);
+    configureShadowForProfile(exteriorLight, this.surfaceProfile, {
+      mapSize: 1024,
+      near: 1,
+      far: 150,
+      left: -42,
+      right: 42,
+      top: 38,
+      bottom: -14,
+    });
+    this.scene.add(exteriorLight, exteriorLight.target);
+    this.sceneObjects.push(exteriorLight, exteriorLight.target);
 
     const rootsById = {
       maintenance: this.maintenance.root,
@@ -228,7 +306,7 @@ export class MothershipWorld {
         update: (delta) => this.#updateMaintenance(delta),
         originalLightVisibility,
         stageGatedLights,
-        additionalLights: [this.maintenanceLight],
+        additionalLights: [this.maintenanceLight, maintenanceFill],
       }),
       createZoneAdapter({
         id: 'terminal',
@@ -257,6 +335,7 @@ export class MothershipWorld {
         update: () => {},
         originalLightVisibility,
         stageGatedLights,
+        additionalLights: [deploymentLight],
       }),
       createZoneAdapter({
         id: 'exterior',
@@ -319,9 +398,22 @@ export class MothershipWorld {
     return this.worldStage.getActiveRoot();
   }
 
+  createEnvironment(renderer) {
+    if (this.disposed) return null;
+    const environment = this.surfaceLibrary.createEnvironment(renderer);
+    if (!environment) return null;
+    this.scene.environment = environment;
+    this.scene.environmentIntensity = this.surfaceProfile.environmentIntensity;
+    return environment;
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.scene.environment === this.surfaceLibrary.environment) {
+      this.scene.environment = null;
+      this.scene.environmentIntensity = 1;
+    }
     const pooled = new Set([
       ...this.resourcePool.geometries.values(),
       ...this.resourcePool.materials.values(),
@@ -341,6 +433,7 @@ export class MothershipWorld {
     }
     this.worldStage.dispose();
     this.resourcePool.dispose();
+    this.surfaceLibrary.dispose();
     this.sceneObjects.forEach((object) => object.removeFromParent());
     this.interactables.length = 0;
   }
@@ -456,7 +549,8 @@ export class MothershipWorld {
     this.maintenanceBlackout = Math.max(0, this.maintenanceBlackout - delta * 0.72);
     this.maintenanceFog = Math.max(0, this.maintenanceFog - delta * 0.34);
     this.shake = Math.max(0, this.shake - delta * 1.8);
-    this.maintenanceLight.intensity = 2.1 * (1 - this.maintenanceBlackout * 0.92);
+    this.maintenanceLight.intensity = this.maintenanceLight.userData.baseIntensity
+      * (1 - this.maintenanceBlackout * 0.92);
     this.maintenanceCascadeElapsed += delta;
     const powered = Math.min(this.powerRestoreTarget, Math.floor(this.maintenanceCascadeElapsed * 2.4) + 1);
     this.maintenance.handles.powerChain.forEach((light, index) => {

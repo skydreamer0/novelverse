@@ -1,7 +1,9 @@
+import { SURFACE_PROFILES, createRendererPolicy } from '../world/SurfaceLibrary.js';
+
 export const QUALITY_PRESETS = Object.freeze({
-  low: { pixelRatio: 1, shadows: false, particles: 0.35 },
-  medium: { pixelRatio: 1.35, shadows: true, particles: 0.65 },
-  high: { pixelRatio: 1.75, shadows: true, particles: 1 },
+  low: Object.freeze({ pixelRatio: 1, particles: 0.35, surfaceProfile: SURFACE_PROFILES.low }),
+  medium: Object.freeze({ pixelRatio: 1.35, particles: 0.65, surfaceProfile: SURFACE_PROFILES.medium }),
+  high: Object.freeze({ pixelRatio: 1.75, particles: 1, surfaceProfile: SURFACE_PROFILES.high }),
 });
 
 export function chooseQualityTier({
@@ -27,11 +29,17 @@ export class QualityManager {
       devicePixelRatio: window.devicePixelRatio ?? 1,
     });
     this.preset = QUALITY_PRESETS[this.tier];
+    this.surfaceProfile = this.preset.surfaceProfile;
   }
 
   apply() {
+    const rendererPolicy = createRendererPolicy(this.surfaceProfile);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.pixelRatio));
-    this.renderer.shadowMap.enabled = this.preset.shadows;
+    this.renderer.outputColorSpace = rendererPolicy.outputColorSpace;
+    this.renderer.toneMapping = rendererPolicy.toneMapping;
+    this.renderer.toneMappingExposure = rendererPolicy.toneMappingExposure;
+    this.renderer.shadowMap.type = rendererPolicy.shadowMapType;
+    this.renderer.shadowMap.enabled = this.surfaceProfile.shadows;
     document.documentElement.dataset.quality = this.tier;
     return this.preset;
   }

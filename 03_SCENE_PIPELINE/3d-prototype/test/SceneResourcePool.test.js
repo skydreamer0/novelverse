@@ -223,9 +223,16 @@ test('MothershipWorld idempotently disposes pooled and explicitly owned resource
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x10151a, 0.018);
   const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  const environmentTarget = {
+    texture: new THREE.Texture(),
+    dispose() {},
+  };
+  scene.environment = world.surfaceLibrary.ownEnvironmentTarget(environmentTarget);
+  scene.environmentIntensity = world.surfaceProfile.environmentIntensity;
   const resources = new Set([
     ...world.resourcePool.geometries.values(),
     ...world.resourcePool.materials.values(),
+    ...world.surfaceLibrary.ownedResources,
   ]);
   world.sceneObjects.forEach((root) => {
     root.traverse?.((object) => {
@@ -248,8 +255,11 @@ test('MothershipWorld idempotently disposes pooled and explicitly owned resource
   world.dispose();
 
   disposalCounts.forEach((count, resource) => {
-    assert.equal(count, 1, `${resource.type} must be disposed exactly once`);
+    assert.equal(count, 1, `${resource.type ?? 'environment target'} must be disposed exactly once`);
   });
+  assert.equal(scene.environment, null);
+  assert.equal(scene.environmentIntensity, 1);
+  assert.equal(world.surfaceLibrary.disposed, true);
   assert.equal(world.sceneObjects.every(({ parent }) => parent === null), true);
   assert.equal(world.interactables.length, 0);
   assert.equal(world.resourcePool.geometries.size, 0);

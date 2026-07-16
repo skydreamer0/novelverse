@@ -23,10 +23,7 @@ scene.fog = new THREE.FogExp2(0x10151a, 0.018);
 
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 800);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 const forcedQuality = new URLSearchParams(location.search).get('quality');
 const metricsEnabled = import.meta.env.DEV
@@ -34,13 +31,9 @@ const metricsEnabled = import.meta.env.DEV
 const quality = new QualityManager(renderer, { force: forcedQuality });
 quality.apply();
 
-scene.add(new THREE.HemisphereLight(0x8090a0, 0x050608, 0.65));
-const key = new THREE.DirectionalLight(0x9eb4c6, 1.1);
-key.position.set(20, 35, 15);
-scene.add(key);
-
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const world = new MothershipWorld(scene, { qualityTier: quality.tier, reducedMotion });
+world.createEnvironment(renderer);
 const sampleSceneMetrics = metricsEnabled ? createSceneMetricsSampler(world.scene) : null;
 const controller = new FirstPersonController(camera, renderer.domElement);
 const audio = new AudioDirector();
@@ -147,8 +140,11 @@ addEventListener('resize', () => {
 document.addEventListener('visibilitychange', syncAudioPause);
 
 const clock = new THREE.Clock();
+let animationFrame = 0;
+let tornDown = false;
 function animate() {
-  requestAnimationFrame(animate);
+  if (tornDown) return;
+  animationFrame = requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
   const controlsAvailable = document.pointerLockElement === renderer.domElement || fallbackActive;
   const modalOpen = ui.isModalOpen() || ui.isEnding();
@@ -208,3 +204,17 @@ function animate() {
   }
 }
 animate();
+
+function teardown() {
+  if (tornDown) return;
+  tornDown = true;
+  cancelAnimationFrame(animationFrame);
+  interaction.dispose();
+  controller.dispose();
+  maintenanceInput.dispose();
+  world.dispose();
+  renderer.dispose();
+}
+
+addEventListener('pagehide', teardown, { once: true });
+if (import.meta.hot) import.meta.hot.dispose(teardown);

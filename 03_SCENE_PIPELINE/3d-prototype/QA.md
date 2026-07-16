@@ -49,17 +49,44 @@ The presets advance through normal chapter actions and the real reveal timeline.
 
 ## Interim active-stage graph metrics
 
-Task 3 measured the live high-quality world with reduced motion enabled by calling `collectSceneMetrics(world.getActiveStageRoot())` after each stage activation. These are graph-potential diagnostics, not final renderer draw-call or Task 12 acceptance budgets.
+Task 4 revalidated the live high-quality world with reduced motion enabled by calling `collectSceneMetrics(world.getActiveStageRoot())` after each stage activation. These are graph-potential diagnostics, not final renderer draw-call or Task 12 acceptance budgets.
 
 | Active stage | Meshes | Instanced | Points | Analytic lights | Transparent | Unique geometry | Unique material | Triangles | Next portal proxy |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | maintenance | 65 | 3 | 0 | 0 | 8 | 59 | 29 | 4,352 | portal-terminal |
 | terminal | 56 | 3 | 0 | 0 | 0 | 55 | 12 | 6,754 | portal-black-market |
-| black-market | 7 | 4 | 0 | 7 | 1 | 6 | 5 | 4,408 | portal-deployment |
+| black-market | 7 | 4 | 0 | 2 | 1 | 6 | 5 | 4,408 | portal-deployment |
 | deployment | 31 | 6 | 0 | 0 | 4 | 18 | 22 | 4,356 | portal-exterior |
-| exterior | 138 | 11 | 2 | 6 | 12 | 72 | 113 | 13,436 | none |
+| exterior | 138 | 11 | 2 | 3 | 12 | 72 | 113 | 13,436 | none |
 
-The unchanged all-world high-tier reference is 275 meshes, 24 instanced meshes, 2 point clouds, 17 lights, 21 transparent objects, 192 unique geometries, 147 unique materials, and 32,854 triangles. The deployment and exterior measurements each include the same single airlock threshold after its world-transform-preserving stage handoff; it is never duplicated in the all-world graph. Hidden stage roots and their analytic lights are excluded from the active-root table; the visible line-based portal proxy is also outside the mesh-triangle counter. Whole-scene renderer-visible analytic-light counts are maintenance 1, terminal 1, black-market 7, deployment 0, and exterior 7; Task 4 will consolidate the two over-budget rigs.
+The unchanged all-world high-tier topology is 275 meshes, 24 instanced meshes, 2 point clouds, 21 transparent objects, 192 unique geometries, 147 unique materials, and 32,854 triangles. Light consolidation reduces the all-world graph from 17 to 11 lights, including one deliberately global nonanalytic hemisphere foundation. The deployment and exterior measurements each include the same single airlock threshold after its world-transform-preserving stage handoff; it is never duplicated in the all-world graph. Hidden stage roots and their analytic lights are excluded from the active-root table; the visible line-based portal proxy is also outside the mesh-triangle counter.
+
+## Task 4 surface and light evidence
+
+The following counts include every runtime light owned by `MothershipWorld`, including the global nonanalytic foundation. The removed `main.js` key and hemisphere lights no longer sit outside stage ownership. Each world owns exactly two shared deterministic data textures: one sRGB grime color texture and one linear ORM texture.
+
+| Tier | Maintenance | Terminal | Black market | Deployment | Exterior | All-world triangles | Shared data textures |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| low | 2 | 1 | 2 | 1 | 4 | 29,950 | 2 |
+| high | 2 | 1 | 2 | 1 | 4 | 32,854 | 2 |
+
+Automated evidence:
+
+- [x] Every active analytic-light count is at or below the profile ceiling of four.
+- [x] High and low preserve the same semantic palette and interaction topology.
+- [x] Low disables shadows, transmission, AO, and bloom policy while using a smaller texture profile.
+- [x] High/medium near-field keys use constrained shadow maps no larger than 1024.
+- [x] The market replaces six bar points with emissive jars and one representative shadow-capable key.
+- [x] The exterior preserves one continuously reveal-controlled work spotlight and two restrained fills.
+- [x] Surface textures, pooled materials, and the PMREM render target have idempotent ownership tests.
+
+Browser visual QA handoff:
+
+- [ ] `?qa=maintenance-locate`: amber task pool leads over cold equipment spill; grime remains subtle.
+- [ ] `?qa=market`: hide the bargain overlay only for inspection; Su Lan and jars remain readable without room-wide neon.
+- [ ] `?qa=reveal-hull`: inspect promptly before the live reveal advances; cold hull detail must not clip flat cyan.
+- [ ] `?qa=reveal-fracture&quality=low`: silhouette and brightest blue-white fracture hierarchy remain intact.
+- [ ] Console: no PMREM, color-space, material, shadow, or fracture shader warnings in high or forced-low profiles.
 
 `MothershipWorld.getActiveStageRoot()` is now the canonical root for active-stage diagnostics. The existing `?metrics=1` development sampler remains a conservative all-world graph diagnostic because its bounded cache does not yet accept a dynamic root provider; Task 12 must switch it atomically at stage handoff before treating it as an active renderer budget.
 

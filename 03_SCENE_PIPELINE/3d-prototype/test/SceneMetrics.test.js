@@ -8,6 +8,7 @@ import {
   sampleRendererInfo,
 } from '../src/dev/SceneMetrics.js';
 import { MothershipWorld } from '../src/world/MothershipWorld.js';
+import { SURFACE_PROFILES } from '../src/world/SurfaceLibrary.js';
 
 test('collectSceneMetrics counts graph potential from live scene objects', () => {
   const root = new THREE.Group();
@@ -381,7 +382,7 @@ test('zone light gating preserves analytic light intensities across activation',
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x10151a, 0.018);
   const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
-  const marketLight = world.market.root.children.find((child) => child.isPointLight);
+  const marketLight = world.market.handles.lights[0];
   const intensity = marketLight.intensity;
 
   assert.equal(marketLight.visible, false);
@@ -395,24 +396,46 @@ test('zone light gating preserves analytic light intensities across activation',
   world.dispose();
 });
 
-test('only the active stage keeps its renderer-visible analytic lights', () => {
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
-  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
-  const expectedLights = {
-    maintenance: 1,
-    terminal: 1,
-    'black-market': 7,
-    deployment: 0,
-    reveal: 7,
-  };
+for (const tier of ['low', 'high']) {
+  test(`${tier} quality keeps every active stage inside its analytic-light budget`, () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+    const world = new MothershipWorld(scene, { qualityTier: tier, reducedMotion: true });
+    const foundation = scene.getObjectByName('mothership-nonanalytic-foundation');
+    assert.equal(foundation?.isHemisphereLight, true);
+    assert.equal(countActiveAnalyticLights(foundation, camera), 0);
+    for (const name of [
+      'maintenance-task-key',
+      'terminal-institutional-key',
+      'black-market-practical-key',
+      'deployment-airlock-key',
+      'exterior-cold-hull-key',
+    ]) {
+      const mainLight = scene.getObjectByName(name);
+      assert.equal(mainLight?.castShadow, tier === 'high', `${tier}:${name} shadow policy`);
+      if (mainLight.castShadow) {
+        assert.ok(mainLight.shadow.mapSize.width <= 1024, `${tier}:${name} shadow width`);
+        assert.ok(mainLight.shadow.mapSize.height <= 1024, `${tier}:${name} shadow height`);
+      }
+    }
+    const expectedLights = {
+      maintenance: 2,
+      terminal: 1,
+      'black-market': 2,
+      deployment: 1,
+      reveal: 4,
+    };
 
-  Object.entries(expectedLights).forEach(([beat, expected]) => {
-    world.activateStage(beat);
-    assert.equal(countActiveAnalyticLights(scene), expected, beat);
+    Object.entries(expectedLights).forEach(([beat, expected]) => {
+      world.activateStage(beat);
+      const active = countActiveAnalyticLights(scene, camera);
+      assert.equal(active, expected, `${tier}:${beat}`);
+      assert.ok(active <= SURFACE_PROFILES[tier].maxAnalyticLights, `${tier}:${beat} exceeds profile budget`);
+    });
+    world.dispose();
   });
-  world.dispose();
-});
+}
 
 test('each interaction target belongs to the stage that owns its object', () => {
   const scene = new THREE.Scene();
