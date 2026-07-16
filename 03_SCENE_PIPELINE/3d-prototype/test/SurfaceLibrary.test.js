@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  PMREM_ENVIRONMENT_SIGMA,
   SURFACE_PALETTE,
   SURFACE_PROFILES,
   SurfaceLibrary,
@@ -42,6 +43,11 @@ test('surface profiles preserve one palette while reducing expensive resources',
   assert.ok(SURFACE_PROFILES.low.textureSize < SURFACE_PROFILES.high.textureSize);
   assert.ok(SURFACE_PROFILES.low.environmentIntensity <= SURFACE_PROFILES.high.environmentIntensity);
   assert.equal(Object.isFrozen(SURFACE_PALETTE), true);
+});
+
+test('PMREM environment blur stays inside the runtime sample ceiling', () => {
+  assert.ok(PMREM_ENVIRONMENT_SIGMA > 0);
+  assert.ok(PMREM_ENVIRONMENT_SIGMA <= 0.04);
 });
 
 test('noise textures are deterministic authored color data without DOM dependencies', () => {

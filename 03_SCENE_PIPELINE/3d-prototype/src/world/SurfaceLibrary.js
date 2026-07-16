@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export const PMREM_ENVIRONMENT_SIGMA = 0.035;
+
 function freezeProfile(profile) {
   return Object.freeze(profile);
 }
@@ -253,7 +255,7 @@ export class SurfaceLibrary {
     let target;
     try {
       generator.compileCubemapShader();
-      target = generator.fromScene(scene, 0.08, 0.1, 24);
+      target = generator.fromScene(scene, PMREM_ENVIRONMENT_SIGMA, 0.1, 24);
     } finally {
       generator.dispose();
       resources.forEach((resource) => resource.dispose());
