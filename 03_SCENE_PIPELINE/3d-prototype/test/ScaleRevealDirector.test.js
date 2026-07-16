@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ScaleRevealDirector, REVEAL_PHASES, shouldTickReveal } from '../src/core/ScaleRevealDirector.js';
+import { getAirlockCollisionState } from '../src/core/FirstPersonController.js';
 
 test('reveal begins sealed and preserves repair quality', () => {
   const reveal = new ScaleRevealDirector();
@@ -52,6 +53,44 @@ test('timeline exposes continuous render values for every visual layer', () => {
   for (const key of ['doorOpen', 'pressureFog', 'vacuumMix', 'hullExposure', 'd9PowerProgress', 'spotlightBend', 'fractureIntensity']) {
     assert.equal(Number.isFinite(snapshot[key]), true, `${key} must be finite`);
     assert.equal(snapshot[key] >= 0 && snapshot[key] <= 1, true, `${key} must be normalized`);
+  }
+});
+
+test('physical airlock collision follows the fully raised door, not the later story portal', () => {
+  const reveal = new ScaleRevealDirector();
+  reveal.start({ repairQuality: 90 });
+  const sample = (elapsed) => {
+    reveal.elapsed = elapsed;
+    const snapshot = reveal.snapshot();
+    return { snapshot, collision: getAirlockCollisionState(snapshot.doorOpen) };
+  };
+
+  const beforeOpen = sample(11.9);
+  assert.ok(beforeOpen.snapshot.doorOpen < 1);
+  assert.equal(beforeOpen.collision.fullyOpen, false);
+  assert.equal(beforeOpen.collision.minZ, -142);
+
+  const doorRaised = sample(12);
+  assert.equal(doorRaised.snapshot.doorOpen, 1);
+  assert.equal(doorRaised.snapshot.traversalOpen, false);
+  assert.equal(doorRaised.collision.fullyOpen, true);
+  assert.equal(doorRaised.collision.minZ, -205);
+
+  const beforePortal = sample(16.9);
+  assert.equal(beforePortal.snapshot.doorOpen, 1);
+  assert.equal(beforePortal.snapshot.traversalOpen, false);
+  assert.equal(beforePortal.collision.fullyOpen, true);
+
+  const portalOpen = sample(17);
+  assert.equal(portalOpen.snapshot.traversalOpen, true);
+  assert.equal(portalOpen.collision.fullyOpen, true);
+
+  for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    assert.deepEqual(getAirlockCollisionState(invalid), {
+      fullyOpen: false,
+      minZ: -142,
+      doorBlockersEnabled: true,
+    });
   }
 });
 

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_COLLISION_BLOCKERS,
   FirstPersonController,
+  applyAirlockCollisionState,
   damp,
   resolveCapsuleAabbHorizontal,
   resolvePosture,
@@ -161,6 +162,28 @@ test('controller posture, roll, velocity, position, and FOV stay equivalent at 3
   second.controller.dispose();
 });
 
+test('braced posture materially suppresses dynamic lateral sway under identical movement load', () => {
+  const sampleDynamicSway = (mode) => {
+    const { controller } = createController();
+    controller.setCollisionBlockers([]);
+    controller.setLegLoad(70);
+    controller.setPosture(mode);
+    controller.keys.add('KeyW');
+    controller.update(1 / 30);
+    const dynamicSway = Math.abs(controller.cameraRoll - controller.postureRoll);
+    controller.dispose();
+    return dynamicSway;
+  };
+
+  const maintenanceSway = sampleDynamicSway('maintenance');
+  const bracedSway = sampleDynamicSway('braced');
+  assert.ok(maintenanceSway > 0);
+  assert.ok(
+    bracedSway < maintenanceSway * 0.5,
+    `braced sway ${bracedSway} should be materially lower than maintenance ${maintenanceSway}`,
+  );
+});
+
 test('pointer look is applied directly and dispose clears transient input state', () => {
   const { camera, controller, elementListeners, projectionUpdates } = createController();
   controller.enableFallbackLook(true);
@@ -248,14 +271,22 @@ test('door blockers stop a sealed airlock and disabling them opens real traversa
   const { controller } = createController({
     start: new THREE.Vector3(0, 1.65, -141.8),
   });
-  controller.setBounds({ minZ: -142 });
+  const partial = applyAirlockCollisionState(controller, 0.999);
+  assert.deepEqual(partial, {
+    fullyOpen: false,
+    minZ: -142,
+    doorBlockersEnabled: true,
+  });
   controller.keys.add('KeyW');
   for (let frame = 0; frame < 90; frame += 1) controller.update(1 / 60);
   assert.ok(controller.position.z >= -142, `sealed door leaked to ${controller.position.z}`);
 
-  controller.setBounds({ minZ: -205 });
-  assert.equal(controller.setCollisionBlockerEnabled('airlock-inner-door', false), true);
-  assert.equal(controller.setCollisionBlockerEnabled('airlock-outer-door', false), true);
+  const open = applyAirlockCollisionState(controller, 1);
+  assert.deepEqual(open, {
+    fullyOpen: true,
+    minZ: -205,
+    doorBlockersEnabled: false,
+  });
   for (let frame = 0; frame < 90; frame += 1) controller.update(1 / 60);
   assert.ok(controller.position.z < -143, `open door left an invisible wall at ${controller.position.z}`);
   controller.dispose();

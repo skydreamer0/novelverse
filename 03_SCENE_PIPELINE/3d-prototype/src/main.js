@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { MothershipWorld } from './world/MothershipWorld.js';
-import { FirstPersonController, shouldEnableMovement } from './core/FirstPersonController.js';
+import {
+  applyAirlockCollisionState,
+  FirstPersonController,
+  shouldEnableMovement,
+} from './core/FirstPersonController.js';
 import { InteractionSystem } from './core/InteractionSystem.js';
 import { PrologueState } from './core/PrologueState.js';
 import { PrologueDirector } from './core/PrologueDirector.js';
@@ -180,9 +184,7 @@ function animate() {
       spotlightBendSignaled = true;
       audio.signal('spotlight-bend');
     }
-    controller.setBounds({ minZ: revealSnapshot.traversalOpen ? -205 : -142 });
-    controller.setCollisionBlockerEnabled('airlock-inner-door', !revealSnapshot.traversalOpen);
-    controller.setCollisionBlockerEnabled('airlock-outer-door', !revealSnapshot.traversalOpen);
+    applyAirlockCollisionState(controller, revealSnapshot.doorOpen);
   }
   const canMove = shouldEnableMovement({
     locked: document.pointerLockElement === renderer.domElement,

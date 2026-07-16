@@ -4,9 +4,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const MAX_FRAME_DELTA = 0.05;
 const FOV_OFFSETS = Object.freeze({ standing: 0, maintenance: -2, braced: -4 });
 const POSTURES = Object.freeze({
-  standing: Object.freeze({ height: 1.65, roll: 0, bob: 0.018 }),
-  maintenance: Object.freeze({ height: 1.05, roll: -0.035, bob: 0.006 }),
-  braced: Object.freeze({ height: 0.92, roll: -0.012, bob: 0.002 }),
+  standing: Object.freeze({ height: 1.65, roll: 0, bob: 0.018, sway: 1 }),
+  maintenance: Object.freeze({ height: 1.05, roll: -0.035, bob: 0.006, sway: 0.68 }),
+  braced: Object.freeze({ height: 0.92, roll: -0.012, bob: 0.002, sway: 0.2 }),
 });
 
 // World-space X/Z projections of the few solid authored objects. Y is deliberately
@@ -20,6 +20,38 @@ export const DEFAULT_COLLISION_BLOCKERS = Object.freeze([
   Object.freeze({ id: 'exterior-rail-starboard', minX: 4.29, maxX: 4.41, minZ: -205, maxZ: -145 }),
   Object.freeze({ id: 'exterior-platform-end', minX: -4.41, maxX: 4.41, minZ: -205.35, maxZ: -204.9 }),
 ]);
+
+const CLOSED_AIRLOCK_COLLISION = Object.freeze({
+  fullyOpen: false,
+  minZ: -142,
+  doorBlockersEnabled: true,
+});
+const OPEN_AIRLOCK_COLLISION = Object.freeze({
+  fullyOpen: true,
+  minZ: -205,
+  doorBlockersEnabled: false,
+});
+
+export function isAirlockDoorFullyOpen(doorOpen, threshold = 1) {
+  return Number.isFinite(doorOpen)
+    && Number.isFinite(threshold)
+    && threshold > 0
+    && doorOpen >= threshold;
+}
+
+export function getAirlockCollisionState(doorOpen) {
+  return isAirlockDoorFullyOpen(doorOpen)
+    ? OPEN_AIRLOCK_COLLISION
+    : CLOSED_AIRLOCK_COLLISION;
+}
+
+export function applyAirlockCollisionState(controller, doorOpen) {
+  const state = getAirlockCollisionState(doorOpen);
+  controller?.setBounds?.({ minZ: state.minZ });
+  controller?.setCollisionBlockerEnabled?.('airlock-inner-door', state.doorBlockersEnabled);
+  controller?.setCollisionBlockerEnabled?.('airlock-outer-door', state.doorBlockersEnabled);
+  return state;
+}
 
 const finiteOr = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -265,7 +297,10 @@ export class FirstPersonController {
     const bob = moving ? Math.sin(this.elapsed * 7) * posture.bob : 0;
     this.lastBob = bob;
     const lateralSway = moving
-      ? Math.max(0, this.legLoad - 20) * 0.0007 * Math.sin(this.elapsed * 3.5)
+      ? Math.max(0, this.legLoad - 20)
+        * 0.0007
+        * POSTURES[this.postureMode].sway
+        * Math.sin(this.elapsed * 3.5)
       : 0;
     this.cameraImpulse = this.reducedMotion ? 0 : damp(this.cameraImpulse, 0, 9, dt);
     this.postureRoll = this.reducedMotion ? 0 : damp(this.postureRoll, posture.roll, 14, dt);
