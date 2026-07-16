@@ -36,6 +36,15 @@ test('QA presets expose every maintenance phase without inventing story outcomes
   assert.equal(qaScenePreset('maintenance-valve').maintenancePhase, 'valve');
   assert.equal(qaScenePreset('maintenance-complete').maintenancePhase, 'complete');
   assert.deepEqual(qaScenePreset('maintenance-weld').events, []);
+  assert.deepEqual(qaScenePreset('maintenance-locate').position, [0, 1.65, -2.6]);
+  assert.equal(qaScenePreset('maintenance-locate').posture, 'standing');
+  assert.equal(qaScenePreset('maintenance-locate').pitch, -0.06);
+  assert.deepEqual(qaScenePreset('maintenance-weld').position, [0.12, 1.65, -3.35]);
+  assert.equal(qaScenePreset('maintenance-weld').posture, 'maintenance');
+  assert.equal(qaScenePreset('maintenance-weld').pitch, -0.1);
+  assert.deepEqual(qaScenePreset('maintenance-valve').position, [0.1, 1.65, -3.35]);
+  assert.equal(qaScenePreset('maintenance-valve').posture, 'braced');
+  assert.equal(qaScenePreset('maintenance-valve').pitch, 0.26);
 });
 
 test('QA presets expose recoverable maintenance failure states', () => {

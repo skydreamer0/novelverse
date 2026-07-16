@@ -178,11 +178,15 @@ test('high-tier world instances static repetition below interim graph ceilings',
     metrics.uniqueGeometries < 200,
     `expected fewer than 200 unique geometries, received ${metrics.uniqueGeometries}`,
   );
-  assert.equal(
-    metrics.triangles,
-    32854,
-    'instance triangle potential must preserve the pre-optimization high-tier topology',
+  assert.ok(
+    metrics.triangles < 34000,
+    `hero workspace must stay below the measured interim topology ceiling, received ${metrics.triangles}`,
   );
+  const active = collectSceneMetrics(world.getActiveStageRoot());
+  const foreground = collectSceneMetrics(world.maintenance.foreground.root);
+  assert.ok(active.meshes + foreground.meshes < 80);
+  assert.ok(active.triangles + foreground.triangles < 5600);
+  assert.ok(active.transparentObjects + foreground.transparentObjects <= 16);
   world.dispose();
 });
 
@@ -227,6 +231,138 @@ test('MothershipWorld maps story beats to isolated linear stage roots', () => {
     assert.ok(active.triangles < allWorld.triangles, `${zoneId} active triangles must stay below all-world graph potential`);
   }
 
+  world.dispose();
+});
+
+test('maintenance foreground follows stage activation and restores only its current phase', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  world.attachPlayerCamera(camera);
+  world.applyMaintenance({ phase: 'weld', complete: false, failureCount: 0, excludedCables: [] });
+
+  const foreground = world.maintenance.foreground;
+  assert.equal(foreground.root.visible, true);
+  assert.equal(foreground.proxies.weld.visible, true);
+  world.activateStage('terminal');
+  assert.equal(foreground.root.visible, false);
+  assert.equal(Object.values(foreground.proxies).some((proxy) => proxy.visible), false);
+  world.activateStage('maintenance');
+  assert.equal(foreground.root.visible, true);
+  assert.equal(foreground.proxies.weld.visible, true);
+  assert.equal(foreground.proxies.locate.visible, false);
+  assert.equal(foreground.proxies.valve.visible, false);
+  world.dispose();
+});
+
+test('maintenance failure and route clocks freeze on pause and while the stage is inactive', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+  world.applyMaintenance({ phase: 'locate', complete: false, failureCount: 0, excludedCables: [] });
+  world.applyMaintenance(
+    { phase: 'locate', complete: false, failureCount: 1, lastSoftFailure: 'wrong-cable', excludedCables: ['cable-a'] },
+    { attemptedCableId: 'cable-a' },
+  );
+  world.applyMaintenance({ phase: 'weld', complete: false, failureCount: 2, lastSoftFailure: 'weld-overheat', excludedCables: ['cable-a'] });
+  world.applyMaintenance({ phase: 'valve', complete: false, failureCount: 3, lastSoftFailure: 'valve-slip', excludedCables: ['cable-a'] });
+  world.applyMaintenance({ phase: 'complete', complete: true, failureCount: 3, repairQuality: 82, excludedCables: ['cable-a'] });
+
+  const capture = () => [
+    world.maintenanceAnimationElapsed,
+    world.maintenanceSparkElapsed,
+    world.maintenanceWeldEffectElapsed,
+    world.maintenanceValveEffectElapsed,
+    world.maintenanceLocalRouteProgress,
+    world.maintenanceCascadeElapsed,
+    world.maintenance.handles.directionalSpark.scale.x,
+    world.maintenance.handles.weldFlare.scale.x,
+    world.maintenance.handles.valvePivot.rotation.z,
+    world.maintenance.handles.gaugeNeedle.rotation.z,
+  ];
+  const triggered = capture();
+  world.update(0.1, { hidden: true, modalOpen: false, controlsAvailable: true });
+  assert.deepEqual(capture(), triggered);
+  world.update(0.1, { hidden: false, modalOpen: true, controlsAvailable: true });
+  assert.deepEqual(capture(), triggered);
+  world.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: false });
+  assert.deepEqual(capture(), triggered);
+
+  world.update(0.1);
+  assert.notDeepEqual(capture(), triggered);
+  world.activateStage('black-market');
+  const inactive = capture();
+  world.update(0.1);
+  assert.deepEqual(capture(), inactive);
+  world.activateStage('maintenance');
+  world.update(0.1);
+  assert.notDeepEqual(capture(), inactive);
+  world.dispose();
+});
+
+test('completed maintenance restores the local D9 route before the far power chain and terminal handoff', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  world.attachPlayerCamera(camera);
+  world.applyMaintenance({ phase: 'valve', complete: false, failureCount: 0, repairQuality: 86, excludedCables: [] });
+  world.applyMaintenance({ phase: 'complete', complete: true, failureCount: 0, repairQuality: 86, excludedCables: [] });
+
+  assert.equal(world.activateStage('terminal'), true);
+  assert.equal(world.worldStage.activeZone.id, 'maintenance', 'terminal waits for the local causal route');
+  const farIntensities = () => world.maintenance.handles.powerChain.map((light) => light.material.emissiveIntensity);
+  const advance = (seconds) => {
+    let remaining = seconds;
+    while (remaining > 1e-9) {
+      const step = Math.min(0.1, remaining);
+      world.update(step);
+      remaining -= step;
+    }
+  };
+  advance(0.45);
+  assert.ok(world.maintenanceLocalRouteProgress > 0 && world.maintenanceLocalRouteProgress < 1);
+  assert.equal(farIntensities().every((value) => value === 0.08), true);
+  advance(0.46);
+  assert.equal(world.maintenanceLocalRouteProgress, 1);
+  assert.equal(farIntensities().every((value) => value === 0.08), true);
+  assert.equal(
+    world.maintenance.handles.routeSegments.every((segment) => segment.material.color.getHex() === 0x245a5d),
+    true,
+  );
+  advance(0.42);
+  assert.ok(farIntensities()[0] > 2);
+  assert.equal(farIntensities().slice(1).every((value) => value === 0.08), true);
+
+  for (let frame = 0; frame < 40; frame += 1) world.update(0.1);
+  assert.equal(world.worldStage.activeZone.id, 'terminal');
+  assert.equal(world.maintenance.foreground.root.visible, false);
+  world.dispose();
+});
+
+test('enabling reduced motion mid-failure snaps violent proxy and hardware motion but keeps smoke', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+  world.attachPlayerCamera(camera);
+  world.applyMaintenance({ phase: 'weld', complete: false, failureCount: 0, excludedCables: [] });
+  world.applyMaintenance({ phase: 'weld', complete: false, failureCount: 1, lastSoftFailure: 'weld-overheat', excludedCables: [] });
+  world.applyMaintenance({ phase: 'valve', complete: false, failureCount: 2, lastSoftFailure: 'valve-slip', excludedCables: [] });
+  world.update(0.05);
+
+  world.setReducedMotion(true);
+  assert.equal(world.maintenance.foreground.proxies.weld.position.z, 0);
+  assert.equal(world.maintenance.foreground.proxies.valve.scale.y, 1);
+  assert.equal(world.maintenance.root.position.x, 0);
+  world.update(0.05);
+  assert.ok(Math.abs(world.maintenance.handles.valvePivot.rotation.z - world.maintenanceValveBaseRotation) < 1e-9);
+  assert.ok(Math.abs(world.maintenance.handles.gaugeNeedle.rotation.z - world.maintenanceGaugeBaseRotation) < 1e-9);
+  assert.ok(world.maintenance.handles.cavitySmoke.some((smoke) => smoke.material.opacity > 0));
   world.dispose();
 });
 

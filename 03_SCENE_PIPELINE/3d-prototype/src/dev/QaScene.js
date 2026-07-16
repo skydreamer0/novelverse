@@ -22,13 +22,13 @@ const revealPreset = (revealPhase, revealElapsed, { position = [0, 1.65, -138], 
 });
 
 const PRESETS = Object.freeze({
-  'maintenance-locate': { events: [], maintenancePhase: 'locate', position: [0, 1.65, -1.5], yaw: 0, overlay: null },
-  'maintenance-weld': { events: [], maintenancePhase: 'weld', position: [0, 1.65, -3.2], yaw: 0, overlay: null },
-  'maintenance-valve': { events: [], maintenancePhase: 'valve', position: [0, 1.65, -4.2], yaw: 0, overlay: null },
-  'maintenance-complete': { events: [], maintenancePhase: 'complete', position: [0, 1.65, -5], yaw: 0, overlay: null },
-  'maintenance-wrong-cable': { events: [], maintenancePhase: 'locate', maintenanceCondition: 'wrong-cable', position: [0, 1.65, -1.5], yaw: 0, overlay: null },
-  'maintenance-overheat': { events: [], maintenancePhase: 'weld', maintenanceCondition: 'weld-overheat', position: [0, 1.65, -3.2], yaw: 0, overlay: null },
-  'maintenance-assisted': { events: [], maintenancePhase: 'locate', maintenanceCondition: 'assisted', position: [0, 1.65, -1.5], yaw: 0, overlay: null },
+  'maintenance-locate': { events: [], maintenancePhase: 'locate', position: [0, 1.65, -2.6], yaw: 0, pitch: -0.06, posture: 'standing', overlay: null },
+  'maintenance-weld': { events: [], maintenancePhase: 'weld', position: [0.12, 1.65, -3.35], yaw: -0.24, pitch: -0.1, posture: 'maintenance', overlay: null },
+  'maintenance-valve': { events: [], maintenancePhase: 'valve', position: [0.1, 1.65, -3.35], yaw: 0.32, pitch: 0.26, posture: 'braced', overlay: null },
+  'maintenance-complete': { events: [], maintenancePhase: 'complete', position: [0, 1.65, -3.05], yaw: 0, pitch: -0.04, posture: 'standing', overlay: null },
+  'maintenance-wrong-cable': { events: [], maintenancePhase: 'locate', maintenanceCondition: 'wrong-cable', position: [0, 1.65, -2.6], yaw: 0, pitch: -0.06, posture: 'standing', overlay: null },
+  'maintenance-overheat': { events: [], maintenancePhase: 'weld', maintenanceCondition: 'weld-overheat', position: [0.12, 1.65, -3.35], yaw: -0.24, pitch: -0.1, posture: 'maintenance', overlay: null },
+  'maintenance-assisted': { events: [], maintenancePhase: 'locate', maintenanceCondition: 'assisted', position: [0, 1.65, -2.6], yaw: 0, pitch: -0.06, posture: 'standing', overlay: null },
   terminal: { events: audit, position: [0, 1.65, -44], yaw: -0.35, overlay: 'terminal' },
   market: { events: audit, position: [0, 1.65, -83], yaw: 0.2, overlay: 'bargain' },
   deployment: { events: accepted, position: [0, 1.65, -136], yaw: -0.45, overlay: null },
@@ -68,6 +68,7 @@ export function applyQaScene(name, {
     }
   }
   controller.position.set(...preset.position);
+  controller.setPosture?.(preset.posture ?? 'standing');
   controller.yaw = preset.yaw;
   controller.pitch = preset.pitch ?? 0;
   controller.enableFallbackLook(true);

@@ -8,8 +8,14 @@ import { buildBlackMarket } from './buildBlackMarket.js';
 import { buildDeploymentBelt } from './buildDeploymentBelt.js';
 import { EXTERIOR_QUALITY } from './buildExteriorScaleLayers.js';
 import { deriveMaintenanceFeedback } from './MaintenanceFeedback.js';
+import { MAINTENANCE_LAYOUT } from './MaintenanceLayout.js';
 import { setFractureReducedMotion, updateFractureWound } from './FractureMaterial.js';
 import { shouldTickWorld, WorldStage } from './WorldStage.js';
+
+const ROUTE_AMBER_COLOR = new THREE.Color(0x6b451d);
+const ROUTE_AMBER_EMISSIVE = new THREE.Color(0xe0a143);
+const ROUTE_CYAN_COLOR = new THREE.Color(0x245a5d);
+const ROUTE_CYAN_EMISSIVE = new THREE.Color(0x5de8e4);
 
 const STAGE_BY_BEAT = Object.freeze({
   maintenance: 'maintenance',
@@ -120,7 +126,7 @@ function createZoneAdapter({
 }
 
 export const WORLD_MANIFEST = Object.freeze({
-  maintenanceClearance: 4,
+  maintenanceClearance: MAINTENANCE_LAYOUT.aisleWidth,
   ribPlane: 'xy',
   exteriorHullStrips: 9,
   exteriorHullSeams: 9,
@@ -176,12 +182,33 @@ export class MothershipWorld {
     this.maintenanceBlackout = 0;
     this.maintenanceFog = 0;
     this.maintenanceCascadeElapsed = 0;
+    this.maintenanceCascadeDelay = 0.9;
+    this.maintenanceCascadePending = false;
+    this.maintenanceCascadeStarted = false;
+    this.maintenancePoweredSections = 0;
+    this.maintenanceLocalRouteProgress = 0;
+    this.maintenanceLocalRouteTarget = 0;
+    this.maintenanceSparkElapsed = Number.POSITIVE_INFINITY;
+    this.maintenanceWeldEffectElapsed = Number.POSITIVE_INFINITY;
+    this.maintenanceValveEffectElapsed = Number.POSITIVE_INFINITY;
+    this.maintenanceWeldFlare = 0;
+    this.maintenanceCavitySmoke = 0;
+    this.maintenanceValveKick = 0;
+    this.maintenanceGaugeImpulse = 0;
+    this.maintenanceValveBaseRotation = 0;
+    this.maintenanceGaugeBaseRotation = -1.15;
     this.powerRestoreTarget = 0;
+    this.pendingStageId = null;
+    this.playerCamera = null;
+    this.playerCameraOwned = false;
     this.revealSnapshot = null;
     this.reducedMotion = reducedMotion === true;
     this.interiorFogDensity = this.scene.fog?.density ?? 0.018;
 
     this.maintenance = this.#add(buildMaintenanceBay(this.materials, this.resourcePool));
+    // The foreground is camera-local rather than a zone child. Register it for
+    // material policy and lifecycle traversal while keeping all resources pooled.
+    this.sceneObjects.push(this.maintenance.foreground.root);
     this.terminal = this.#add(buildTerminalCorridor(this.materials, this.resourcePool));
     this.market = this.#add(buildBlackMarket(this.materials, this.resourcePool, {
       qualityTier,
@@ -369,6 +396,7 @@ export class MothershipWorld {
     });
     this.worldStage = new WorldStage(adapters);
     this.worldStage.activate('maintenance');
+    this.maintenance.foreground.setStageActive(true);
   }
 
   #add(zone) {
@@ -397,11 +425,46 @@ export class MothershipWorld {
     return this.interactables;
   }
 
+  attachPlayerCamera(camera) {
+    if (this.disposed || !camera?.isCamera) return false;
+    const sameCamera = this.playerCamera === camera;
+    if (this.playerCamera && !sameCamera) {
+      this.maintenance.foreground.detach();
+      if (this.playerCameraOwned) this.playerCamera.removeFromParent();
+    }
+    if (!sameCamera) this.playerCameraOwned = !camera.parent;
+    this.playerCamera = camera;
+    if (this.playerCameraOwned) this.scene.add(camera);
+    return this.maintenance.foreground.attach(camera);
+  }
+
+  setPlayerViewAspect(aspect) {
+    if (!Number.isFinite(aspect) || aspect <= 0) return false;
+    this.maintenance.foreground.root.scale.setScalar(aspect < 0.7 ? 0.7 : 1);
+    return true;
+  }
+
   activateStage(beat) {
     const stageId = STAGE_BY_BEAT[beat];
     if (!stageId || this.disposed) return false;
+    if (
+      stageId === 'terminal'
+      && this.worldStage.activeZone?.id === 'maintenance'
+      && this.maintenanceCascadePending
+      && this.maintenancePoweredSections < this.powerRestoreTarget
+    ) {
+      this.pendingStageId = stageId;
+      return true;
+    }
+    this.pendingStageId = null;
+    return this.#activateStageId(stageId);
+  }
+
+  #activateStageId(stageId) {
     this.#handoffAirlock(stageId);
-    return this.worldStage.activate(stageId);
+    const activated = this.worldStage.activate(stageId);
+    if (activated) this.maintenance.foreground.setStageActive(stageId === 'maintenance');
+    return activated;
   }
 
   #handoffAirlock(stageId) {
@@ -412,6 +475,10 @@ export class MothershipWorld {
 
   getActiveStageRoot() {
     return this.worldStage.getActiveRoot();
+  }
+
+  getActiveStageId() {
+    return this.worldStage.activeZone?.id ?? null;
   }
 
   createEnvironment(renderer) {
@@ -428,6 +495,10 @@ export class MothershipWorld {
     if (this.scene.environment === this.surfaceLibrary.environment) {
       this.scene.environment = null;
     }
+    this.maintenance.foreground.dispose();
+    if (this.playerCameraOwned) this.playerCamera?.removeFromParent();
+    this.playerCamera = null;
+    this.playerCameraOwned = false;
     const pooled = new Set([
       ...this.resourcePool.geometries.values(),
       ...this.resourcePool.materials.values(),
@@ -518,17 +589,68 @@ export class MothershipWorld {
   setReducedMotion(reducedMotion) {
     this.reducedMotion = reducedMotion === true;
     setFractureReducedMotion(this.deployment.handles.fractureWound, this.reducedMotion);
+    this.maintenance.foreground.setReducedMotion(this.reducedMotion);
+    if (this.reducedMotion) {
+      this.maintenance.root.position.x = 0;
+      this.maintenance.handles.sparkMaterial.emissiveIntensity = Math.min(
+        this.maintenance.handles.sparkMaterial.emissiveIntensity,
+        0.25,
+      );
+      this.maintenance.handles.weldFlare.material.emissiveIntensity = Math.min(
+        this.maintenance.handles.weldFlare.material.emissiveIntensity,
+        0.25,
+      );
+      this.maintenanceWeldFlare = Math.min(this.maintenanceWeldFlare, 0.25);
+      this.maintenanceValveKick = Math.min(this.maintenanceValveKick, 0.2);
+      this.maintenanceGaugeImpulse = Math.min(this.maintenanceGaugeImpulse, 0.25);
+    }
   }
 
-  applyMaintenance(snapshot) {
-    const feedback = deriveMaintenanceFeedback(this.maintenanceSnapshot ?? {}, snapshot);
+  applyMaintenance(snapshot, renderContext = {}) {
+    const feedback = deriveMaintenanceFeedback(this.maintenanceSnapshot ?? {}, snapshot, {
+      attemptedCableId: renderContext?.attemptedCableId,
+      reducedMotion: this.reducedMotion,
+    });
     this.maintenanceSnapshot = snapshot;
     if (feedback.blackout) this.maintenanceBlackout = 1;
     if (feedback.fogBurst) this.maintenanceFog = 1;
     if (feedback.cameraImpulse) this.shake = Math.max(this.shake, feedback.cameraImpulse);
     if (feedback.events.includes('power-cascade')) {
       this.powerRestoreTarget = feedback.powerSections;
+      this.maintenanceLocalRouteTarget = feedback.localRouteTarget;
+      this.maintenanceCascadeDelay = feedback.cascadeDelay;
+      this.maintenanceCascadePending = true;
+      this.maintenanceCascadeStarted = false;
+      this.maintenancePoweredSections = 0;
       this.maintenanceCascadeElapsed = 0;
+    }
+    if (feedback.sparkBurst) {
+      const cableIndex = this.maintenance.handles.cableCandidates.findIndex(
+        (cable) => cable.userData.cableId === feedback.sparkBurst.cableId,
+      );
+      if (cableIndex >= 0) {
+        const cable = this.maintenance.handles.cableCandidates[cableIndex];
+        const anchor = this.maintenance.handles.sparkAnchors[cableIndex];
+        this.maintenance.handles.directionalSpark.position.copy(cable.position).add(anchor.position);
+        this.maintenance.handles.directionalSpark.rotation.y = Math.atan2(
+          feedback.sparkBurst.direction[0],
+          feedback.sparkBurst.direction[2],
+        );
+        this.maintenance.handles.directionalSpark.visible = true;
+        this.maintenance.handles.sparkMaterial.emissiveIntensity = feedback.sparkBurst.intensity * 3.2;
+        this.maintenanceSparkElapsed = 0;
+      }
+    }
+    if (feedback.weldFlare || feedback.cavitySmoke) {
+      this.maintenanceWeldEffectElapsed = 0;
+      this.maintenanceWeldFlare = feedback.weldFlare;
+      this.maintenanceCavitySmoke = feedback.cavitySmoke;
+      this.maintenance.handles.weldFlare.visible = feedback.weldFlare > 0;
+    }
+    if (feedback.valveKick || feedback.gaugeImpulse || feedback.braceCompression) {
+      this.maintenanceValveEffectElapsed = 0;
+      this.maintenanceValveKick = feedback.valveKick;
+      this.maintenanceGaugeImpulse = feedback.gaugeImpulse;
     }
 
     const byId = Object.fromEntries(this.interactables.map((item) => [item.id, item]));
@@ -540,8 +662,12 @@ export class MothershipWorld {
 
     this.maintenance.handles.weldSeam.material.emissiveIntensity = 0.25 + feedback.weldHeat * 4;
     this.maintenance.handles.weldSeam.scale.x = 0.25 + feedback.weldProgress * 0.75;
-    this.maintenance.handles.valvePivot.rotation.z = -feedback.valveProgress * Math.PI * 0.72;
-    this.maintenance.handles.gaugeNeedle.rotation.z = -1.15 + feedback.valveResistance * 2.3;
+    this.maintenanceValveBaseRotation = -feedback.valveProgress * Math.PI * 0.72;
+    this.maintenanceGaugeBaseRotation = -1.15 + feedback.valveResistance * 2.3;
+    this.maintenance.handles.valvePivot.rotation.z = this.maintenanceValveBaseRotation;
+    this.maintenance.handles.gaugeNeedle.rotation.z = this.maintenanceGaugeBaseRotation;
+    this.maintenance.foreground.setPhase(snapshot.phase);
+    this.maintenance.foreground.setFeedback(feedback);
     return feedback;
   }
 
@@ -565,28 +691,125 @@ export class MothershipWorld {
     this.shake = Math.max(0, this.shake - delta * 1.8);
     this.maintenanceLight.intensity = this.maintenanceLight.userData.baseIntensity
       * (1 - this.maintenanceBlackout * 0.92);
-    this.maintenanceCascadeElapsed += delta;
-    const powered = Math.min(this.powerRestoreTarget, Math.floor(this.maintenanceCascadeElapsed * 2.4) + 1);
-    this.maintenance.handles.powerChain.forEach((light, index) => {
-      light.material.emissiveIntensity = index < powered ? 2.4 : 0.08;
-    });
-    this.maintenance.handles.fogPlanes.forEach((fog, index) => {
+
+    this.maintenance.foreground.update(delta);
+    if (Number.isFinite(this.maintenanceSparkElapsed)) {
+      this.maintenanceSparkElapsed += delta;
+      const sparkLife = Math.max(0, 1 - this.maintenanceSparkElapsed / 0.55);
+      this.maintenance.handles.directionalSpark.visible = sparkLife > 0;
+      this.maintenance.handles.directionalSpark.scale.setScalar(0.72 + sparkLife * 0.58);
+      this.maintenance.handles.sparkMaterial.emissiveIntensity = sparkLife
+        * (this.reducedMotion ? 0.8 : 3.2);
+      if (sparkLife === 0) this.maintenanceSparkElapsed = Number.POSITIVE_INFINITY;
+    }
+
+    if (Number.isFinite(this.maintenanceWeldEffectElapsed)) {
+      this.maintenanceWeldEffectElapsed += delta;
+      const flareLife = Math.max(0, 1 - this.maintenanceWeldEffectElapsed / 0.42);
+      const smokeLife = Math.max(0, 1 - this.maintenanceWeldEffectElapsed / 2.4);
+      this.maintenance.handles.weldFlare.visible = flareLife > 0 && this.maintenanceWeldFlare > 0;
+      this.maintenance.handles.weldFlare.material.emissiveIntensity = flareLife
+        * this.maintenanceWeldFlare
+        * (this.reducedMotion ? 1 : 5.2);
+      this.maintenance.handles.weldFlare.scale.setScalar(0.12 + flareLife * (this.reducedMotion ? 0.18 : 0.65));
+      for (let index = 0; index < this.maintenance.handles.cavitySmoke.length; index += 1) {
+        const smoke = this.maintenance.handles.cavitySmoke[index];
+        smoke.material.opacity = smokeLife * this.maintenanceCavitySmoke * (0.07 + index * 0.018);
+      }
+      if (smokeLife === 0) this.maintenanceWeldEffectElapsed = Number.POSITIVE_INFINITY;
+    }
+
+    if (Number.isFinite(this.maintenanceValveEffectElapsed)) {
+      this.maintenanceValveEffectElapsed += delta;
+      const kickLife = Math.max(0, 1 - this.maintenanceValveEffectElapsed / 0.72);
+      const valveKick = this.reducedMotion
+        ? 0
+        : Math.sin(this.maintenanceValveEffectElapsed * 24) * this.maintenanceValveKick * kickLife * 0.22;
+      const gaugeKick = this.reducedMotion
+        ? 0
+        : Math.sin(this.maintenanceValveEffectElapsed * 31) * this.maintenanceGaugeImpulse * kickLife * 0.38;
+      this.maintenance.handles.valvePivot.rotation.z = this.maintenanceValveBaseRotation + valveKick;
+      this.maintenance.handles.gaugeNeedle.rotation.z = this.maintenanceGaugeBaseRotation + gaugeKick;
+      if (kickLife === 0) this.maintenanceValveEffectElapsed = Number.POSITIVE_INFINITY;
+    }
+
+    if (this.maintenanceLocalRouteProgress < this.maintenanceLocalRouteTarget) {
+      this.maintenanceLocalRouteProgress = Math.min(
+        this.maintenanceLocalRouteTarget,
+        this.maintenanceLocalRouteProgress + delta / Math.max(0.01, this.maintenanceCascadeDelay),
+      );
+    }
+    const routeSegments = this.maintenance.handles.routeSegments;
+    for (let index = 0; index < routeSegments.length; index += 1) {
+      const segment = routeSegments[index];
+      const segmentProgress = THREE.MathUtils.clamp(
+        this.maintenanceLocalRouteProgress * routeSegments.length - index,
+        0,
+        1,
+      );
+      segment.material.color.copy(ROUTE_AMBER_COLOR).lerp(ROUTE_CYAN_COLOR, segmentProgress);
+      segment.material.emissive.copy(ROUTE_AMBER_EMISSIVE).lerp(ROUTE_CYAN_EMISSIVE, segmentProgress);
+      segment.material.emissiveIntensity = 0.32 + segmentProgress * 2.15;
+    }
+
+    let cascadeStartedThisFrame = false;
+    if (
+      this.maintenanceCascadePending
+      && !this.maintenanceCascadeStarted
+      && this.maintenanceLocalRouteProgress >= this.maintenanceLocalRouteTarget
+    ) {
+      this.maintenanceCascadeStarted = true;
+      this.maintenanceCascadeElapsed = 0;
+      cascadeStartedThisFrame = true;
+    }
+    if (this.maintenanceCascadeStarted && !cascadeStartedThisFrame) {
+      this.maintenanceCascadeElapsed += delta;
+      this.maintenancePoweredSections = Math.min(
+        this.powerRestoreTarget,
+        Math.floor(this.maintenanceCascadeElapsed * 2.4),
+      );
+    }
+    for (let index = 0; index < this.maintenance.handles.powerChain.length; index += 1) {
+      const light = this.maintenance.handles.powerChain[index];
+      const powered = index < this.maintenancePoweredSections;
+      light.material.color.copy(powered ? ROUTE_CYAN_COLOR : ROUTE_AMBER_COLOR);
+      light.material.emissive.copy(powered ? ROUTE_CYAN_EMISSIVE : ROUTE_AMBER_EMISSIVE);
+      light.material.emissiveIntensity = powered ? 2.4 : 0.08;
+    }
+
+    for (let index = 0; index < this.maintenance.handles.fogPlanes.length; index += 1) {
+      const fog = this.maintenance.handles.fogPlanes[index];
       fog.material.opacity = this.maintenanceFog * (0.08 + index * 0.012);
       if (!this.reducedMotion) fog.position.y += delta * (0.18 + index * 0.01);
-      if (fog.position.y > 4.2) fog.position.y = 0.45;
-    });
-    this.maintenance.handles.fanBlades.forEach((fan, index) => {
-      const running = this.powerRestoreTarget > index % 3 ? 1 : 0.08;
+      if (fog.position.y > 3.4) fog.position.y = 0.6 + index * 0.55;
+    }
+    for (let index = 0; index < this.maintenance.handles.fanBlades.length; index += 1) {
+      const fan = this.maintenance.handles.fanBlades[index];
+      const running = this.maintenancePoweredSections > index % 3 ? 1 : 0.08;
       if (!this.reducedMotion) fan.rotation.z += delta * running * (1.2 + index * 0.15);
-    });
+    }
     this.maintenance.root.position.x = this.reducedMotion
       ? 0
       : Math.sin(elapsed * 0.7) * 0.003 + Math.sin(elapsed * 31) * this.shake * 0.012;
-    this.maintenance.handles.sparkAnchors.forEach((spark, index) => {
+    for (let index = 0; index < this.maintenance.handles.sparkAnchors.length; index += 1) {
+      const spark = this.maintenance.handles.sparkAnchors[index];
       spark.material.emissiveIntensity = this.reducedMotion
         ? 0.8
         : 0.5 + Math.max(0, Math.sin(elapsed * (7 + index))) * 1.2;
-    });
+    }
+
+    if (
+      this.maintenanceCascadePending
+      && this.powerRestoreTarget > 0
+      && this.maintenancePoweredSections >= this.powerRestoreTarget
+    ) {
+      this.maintenanceCascadePending = false;
+      if (this.pendingStageId) {
+        const pendingStageId = this.pendingStageId;
+        this.pendingStageId = null;
+        this.#activateStageId(pendingStageId);
+      }
+    }
   }
 
   #updateExterior(delta) {

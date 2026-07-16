@@ -53,13 +53,13 @@ Task 4 revalidated the live high-quality world with reduced motion enabled by ca
 
 | Active stage | Meshes | Instanced | Points | Analytic lights | Transparent | Unique geometry | Unique material | Triangles | Next portal proxy |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| maintenance | 65 | 3 | 0 | 0 | 8 | 59 | 29 | 4,352 | portal-terminal |
+| maintenance | 66 | 11 | 0 | 0 | 7 | 8 | 37 | 5,242 | portal-terminal |
 | terminal | 56 | 3 | 0 | 0 | 0 | 55 | 12 | 6,754 | portal-black-market |
 | black-market | 7 | 4 | 0 | 2 | 1 | 6 | 5 | 4,408 | portal-deployment |
 | deployment | 31 | 6 | 0 | 0 | 4 | 18 | 22 | 4,356 | portal-exterior |
 | exterior | 138 | 11 | 2 | 3 | 12 | 72 | 113 | 13,436 | none |
 
-The unchanged all-world high-tier topology is 275 meshes, 24 instanced meshes, 2 point clouds, 21 transparent objects, 192 unique geometries, 147 unique materials, and 32,854 triangles. Light consolidation reduces the all-world graph from 17 to 11 lights, including one deliberately global nonanalytic hemisphere foundation. The deployment and exterior measurements each include the same single airlock threshold after its world-transform-preserving stage handoff; it is never duplicated in the all-world graph. Hidden stage roots and their analytic lights are excluded from the active-root table; the visible line-based portal proxy is also outside the mesh-triangle counter.
+After the Task 6 hero-workspace rebuild, the all-world high-tier topology is 276 meshes, 32 instanced meshes, 2 point clouds, 20 transparent objects, 141 unique geometries, 155 unique materials, and 33,744 triangles. Static service pipes, ceramic insulators, fan blades, hull repetition, and floor repetition are instanced; the three mutable cable targets remain separate. Light consolidation keeps the all-world graph at 11 lights, including one deliberately global nonanalytic hemisphere foundation. The deployment and exterior measurements each include the same single airlock threshold after its world-transform-preserving stage handoff; it is never duplicated in the all-world graph. Hidden stage roots and their analytic lights are excluded from the active-root table; the visible line-based portal proxy is also outside the mesh-triangle counter.
 
 ## Task 4 surface and light evidence
 
@@ -67,8 +67,8 @@ The following counts include every runtime light owned by `MothershipWorld`, inc
 
 | Tier | Maintenance | Terminal | Black market | Deployment | Exterior | All-world triangles | Shared data textures |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| low | 2 | 1 | 2 | 1 | 4 | 29,950 | 2 |
-| high | 2 | 1 | 2 | 1 | 4 | 32,854 | 2 |
+| low | 2 | 1 | 2 | 1 | 4 | 30,840 | 2 |
+| high | 2 | 1 | 2 | 1 | 4 | 33,744 | 2 |
 
 Automated evidence:
 
@@ -89,6 +89,28 @@ Browser visual QA handoff:
 - [ ] Console: no PMREM, color-space, material, shadow, or fracture shader warnings in high or forced-low profiles.
 
 `MothershipWorld.getActiveStageRoot()` is now the canonical root for active-stage diagnostics. The existing `?metrics=1` development sampler remains a conservative all-world graph diagnostic because its bounded cache does not yet accept a dynamic root provider; Task 12 must switch it atomically at stage handoff before treating it as an active renderer budget.
+
+## Task 6 maintenance hero-workspace evidence
+
+The former central opaque slot is now a layered recess: armor lip, equal cable sockets, ceramic-insulated bus bars, near-black backing, local D9-LIFE route, and separate low/high body-height work points. The public aisle seam is 3.8 metres wide, and the visible recess bounds share one source with the first-person collision blocker.
+
+Automated evidence:
+
+- [x] Six required hero objects are named and their front-to-back depth order is asserted.
+- [x] Three cable sockets share geometry, material, scale, height, depth, and equal spacing while retaining separate interaction identity.
+- [x] Camera-local locate, weld, and valve proxies are mutually exclusive, non-interactable, stage-gated, and exactly-once disposed through pooled ownership.
+- [x] Hidden, modal, control-loss, and inactive-stage frames freeze spark, flare, recoil, valve, gauge, smoke, route, and cascade clocks.
+- [x] Completion fills the local route amber-to-cyan over 0.9 seconds before the far power chain begins, then performs the terminal stage handoff.
+- [x] Low and high maintenance use two active analytic lights including the scene-owned rig, below the profile maximum of four.
+- [x] Maintenance root plus worst-case foreground graph stays below 80 meshes, 5,600 triangles, and 16 transparent objects.
+- [x] Full Node suite: 167/167 passing; production build succeeds with only the accepted Three.js chunk advisory.
+
+Browser visual QA handoff:
+
+- [ ] Inspect `?qa=maintenance-locate`, `?qa=maintenance-weld`, and `?qa=maintenance-valve` at 1280×720 and 390×844.
+- [ ] Confirm the recess reads as layered ship machinery rather than a freestanding box.
+- [ ] Confirm each phase shows only its relevant forearm/wristband, welding tool, or prosthetic brace without covering the aim point or compact HUD.
+- [ ] Confirm `?qa=maintenance-wrong-cable` emits one attempted-cable spark, `?qa=maintenance-overheat` keeps smoke inside the cavity, and `?qa=maintenance-complete` shows local-route-first ordering.
 
 ## Browser evidence
 

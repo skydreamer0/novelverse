@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAINTENANCE_CONSOLE_COLLIDER } from '../world/MaintenanceLayout.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_FRAME_DELTA = 0.05;
@@ -13,6 +14,7 @@ const POSTURES = Object.freeze({
 // omitted: the player stays on one walkable deck and the vertical capsule segment
 // does not change horizontal separation from these full-height blockers.
 export const DEFAULT_COLLISION_BLOCKERS = Object.freeze([
+  MAINTENANCE_CONSOLE_COLLIDER,
   Object.freeze({ id: 'terminal-console', minX: 1.55, maxX: 3.35, minZ: -48.65, maxZ: -47.25 }),
   Object.freeze({ id: 'airlock-inner-door', minX: -4.15, maxX: 4.15, minZ: -143.3, maxZ: -142.7 }),
   Object.freeze({ id: 'airlock-outer-door', minX: -4.15, maxX: 4.15, minZ: -144.3, maxZ: -143.7 }),
@@ -51,6 +53,12 @@ export function applyAirlockCollisionState(controller, doorOpen) {
   controller?.setCollisionBlockerEnabled?.('airlock-inner-door', state.doorBlockersEnabled);
   controller?.setCollisionBlockerEnabled?.('airlock-outer-door', state.doorBlockersEnabled);
   return state;
+}
+
+export function applyMaintenanceCollisionState(controller, activeStageId) {
+  const enabled = activeStageId === 'maintenance';
+  controller?.setCollisionBlockerEnabled?.('maintenance-console-recess', enabled);
+  return enabled;
 }
 
 const finiteOr = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);

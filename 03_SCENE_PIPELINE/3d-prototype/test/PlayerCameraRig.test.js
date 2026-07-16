@@ -5,6 +5,7 @@ import {
   DEFAULT_COLLISION_BLOCKERS,
   FirstPersonController,
   applyAirlockCollisionState,
+  applyMaintenanceCollisionState,
   damp,
   resolveCapsuleAabbHorizontal,
   resolvePosture,
@@ -117,7 +118,22 @@ test('default blockers cover authored doors, rails, console, and platform edges'
   assert.ok(ids.some((id) => id.includes('airlock')));
   assert.ok(ids.some((id) => id.includes('rail')));
   assert.ok(ids.some((id) => id.includes('console')));
+  assert.ok(ids.includes('maintenance-console-recess'));
   assert.ok(ids.some((id) => id.includes('platform')));
+});
+
+test('maintenance collision follows the actually visible world stage', () => {
+  const calls = [];
+  const controller = {
+    setCollisionBlockerEnabled: (id, enabled) => calls.push([id, enabled]),
+  };
+
+  assert.equal(applyMaintenanceCollisionState(controller, 'maintenance'), true);
+  assert.equal(applyMaintenanceCollisionState(controller, 'terminal'), false);
+  assert.deepEqual(calls, [
+    ['maintenance-console-recess', true],
+    ['maintenance-console-recess', false],
+  ]);
 });
 
 test('chapter QA spawns remain outside every default collision primitive', () => {

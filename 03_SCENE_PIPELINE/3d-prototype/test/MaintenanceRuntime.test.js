@@ -26,8 +26,8 @@ function setup({ inputFactory = null } = {}) {
     renderMaintenance: (value) => calls.push(['ui-render', value.phase]),
   };
   const world = {
-    applyMaintenance(value) {
-      calls.push(['world', value.phase]);
+    applyMaintenance(value, renderContext) {
+      calls.push(['world', value.phase, renderContext]);
       return value.lastSoftFailure === 'valve-slip' ? { cameraImpulse: 0.65 } : { cameraImpulse: 0 };
     },
   };
@@ -105,6 +105,8 @@ test('wrong probe remains recoverable and updates world feedback', () => {
   assert.ok(calls.some(([type, value]) => type === 'audio' && value === 'wrong-cable'));
   assert.ok(calls.some(([type, value]) => type === 'audio' && value === 'breaker-trip'));
   assert.ok(calls.some(([type]) => type === 'world'));
+  const feedbackCall = calls.findLast(([type]) => type === 'world');
+  assert.deepEqual(feedbackCall[2], { attemptedCableId: 'cable-a' });
 });
 
 test('aiming the probe updates the diegetic signal meter', () => {

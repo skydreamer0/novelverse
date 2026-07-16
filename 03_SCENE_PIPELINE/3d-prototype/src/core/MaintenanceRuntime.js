@@ -71,7 +71,7 @@ export class MaintenanceRuntime {
         this.audio?.signal?.(result.softFailure);
         if (result.softFailure === 'wrong-cable') this.audio?.signal?.('breaker-trip');
       }
-      this.#sync();
+      this.#sync(null, { attemptedCableId: cableId });
       return { ...result, handled: true };
     }
 
@@ -191,10 +191,10 @@ export class MaintenanceRuntime {
     return result?.softFailure === 'weld-overheat';
   }
 
-  #sync(controls = null) {
+  #sync(controls = null, renderContext = undefined) {
     const snapshot = this.challenge.snapshot();
     this.ui.renderMaintenance?.(snapshot);
-    const feedback = this.world.applyMaintenance?.(snapshot);
+    const feedback = this.world.applyMaintenance?.(snapshot, renderContext);
     this.audio?.setMaintenanceState?.(snapshot);
     if (feedback?.cameraImpulse) this.posture?.addCameraImpulse?.(feedback.cameraImpulse);
     this.#syncPosture(controls);

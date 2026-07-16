@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MothershipWorld } from './world/MothershipWorld.js';
 import {
   applyAirlockCollisionState,
+  applyMaintenanceCollisionState,
   FirstPersonController,
   shouldEnableMovement,
 } from './core/FirstPersonController.js';
@@ -27,6 +28,7 @@ scene.background = new THREE.Color(0x070a0d);
 scene.fog = new THREE.FogExp2(0x10151a, 0.018);
 
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 800);
+scene.add(camera);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
@@ -39,6 +41,8 @@ quality.apply();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const world = new MothershipWorld(scene, { qualityTier: quality.tier, reducedMotion });
 world.createEnvironment(renderer);
+world.attachPlayerCamera(camera);
+world.setPlayerViewAspect(camera.aspect);
 const sampleSceneMetrics = metricsEnabled ? createSceneMetricsSampler(world.scene) : null;
 const controller = new FirstPersonController(camera, renderer.domElement, { reducedMotion });
 const audio = new AudioDirector();
@@ -150,6 +154,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  world.setPlayerViewAspect(camera.aspect);
 });
 document.addEventListener('visibilitychange', syncAudioPause);
 
@@ -204,6 +209,7 @@ function animate() {
     modalOpen,
     controlsAvailable,
   });
+  applyMaintenanceCollisionState(controller, world.getActiveStageId());
   renderer.render(scene, camera);
   if (metricsEnabled) {
     const sceneMetrics = sampleSceneMetrics(performance.now(), camera);

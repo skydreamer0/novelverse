@@ -6,6 +6,7 @@ import { MothershipWorld, WORLD_MANIFEST } from '../src/world/MothershipWorld.js
 import { buildMaintenanceBay } from '../src/world/buildMaintenanceBay.js';
 import { createMaterials } from '../src/world/materials.js';
 import { SceneResourcePool } from '../src/world/SceneResourcePool.js';
+import { DEFAULT_COLLISION_BLOCKERS } from '../src/core/FirstPersonController.js';
 
 test('world zones follow chapter 1 order with unique ids', () => {
   assert.deepEqual(WORLD_MANIFEST.zones.map((zone) => zone.id), [
@@ -68,6 +69,144 @@ test('candidate cables begin with identical visual treatment', () => {
   assert.equal(new Set(sparkIntensity).size, 1);
   assert.equal(new Set(sparkScales).size, 1);
   pool.dispose();
+});
+
+test('maintenance hero workspace is layered behind equal cable hardware and keeps a wide aisle', () => {
+  const pool = new SceneResourcePool();
+  const bay = buildMaintenanceBay(createMaterials(pool), pool);
+  const required = [
+    'maintenance-console-recess',
+    'bus-bar-bank',
+    'cable-candidate-bank',
+    'd9-life-route-local',
+    'tool-hand-anchor',
+    'prosthetic-brace-anchor',
+  ];
+
+  for (const name of required) {
+    assert.ok(bay.root.getObjectByName(name), `missing ${name}`);
+  }
+  const recess = bay.root.getObjectByName('maintenance-console-recess');
+  const frontLip = bay.root.getObjectByName('maintenance-console-front-lip');
+  const socket = bay.root.getObjectByName('cable-socket-a');
+  const busBars = bay.root.getObjectByName('bus-bar-bank');
+  const backing = bay.root.getObjectByName('maintenance-cavity-backing');
+  bay.root.updateMatrixWorld(true);
+  const worldZ = (object) => object.getWorldPosition(new THREE.Vector3()).z;
+
+  assert.equal(recess.isGroup, true, 'recess must be layered machinery, not one opaque mesh');
+  assert.ok(worldZ(frontLip) > worldZ(socket), 'front lip must sit in front of cable sockets');
+  assert.ok(worldZ(socket) > worldZ(busBars), 'cable sockets must sit in front of bus hardware');
+  assert.ok(worldZ(busBars) > worldZ(backing), 'near-black backing must be deepest');
+  assert.ok(bay.layout.aisleWidth >= 3.6);
+  const collider = DEFAULT_COLLISION_BLOCKERS.find(({ id }) => id === 'maintenance-console-recess');
+  assert.deepEqual(
+    { minX: collider.minX, maxX: collider.maxX, minZ: collider.minZ, maxZ: collider.maxZ },
+    bay.layout.consoleBounds,
+  );
+
+  const socketSizes = ['a', 'b', 'c'].map((id) => {
+    const mesh = bay.root.getObjectByName(`cable-socket-${id}`);
+    mesh.geometry.computeBoundingBox();
+    return mesh.geometry.boundingBox.getSize(new THREE.Vector3()).toArray();
+  });
+  assert.deepEqual(socketSizes[0], socketSizes[1]);
+  assert.deepEqual(socketSizes[1], socketSizes[2]);
+  assert.equal(new Set(bay.handles.cableSockets.map((item) => item.geometry)).size, 1);
+  assert.equal(new Set(bay.handles.cableSockets.map((item) => item.material)).size, 1);
+  assert.equal(new Set(bay.handles.cableSockets.map((item) => item.position.y)).size, 1);
+  assert.equal(new Set(bay.handles.cableSockets.map((item) => item.position.z)).size, 1);
+  const cableGaps = bay.handles.cableCandidates.slice(1).map(
+    (cable, index) => cable.position.x - bay.handles.cableCandidates[index].position.x,
+  );
+  assert.ok(Math.abs(cableGaps[0] - cableGaps[1]) < 1e-9);
+  for (const cable of bay.handles.cableCandidates) {
+    const sheathBounds = new THREE.Box3().setFromObject(cable.children[0]);
+    const socketBounds = new THREE.Box3().setFromObject(cable.children[1]);
+    assert.equal(sheathBounds.intersectsBox(socketBounds), true, `${cable.userData.cableId} pigtail continuity`);
+  }
+  assert.equal(new Set(bay.handles.cableCandidates).size, 3, 'mutable cable identities must stay separate');
+  assert.ok(Math.abs(bay.handles.valve.position.y - bay.handles.weldJoint.position.y) >= 0.55);
+
+  let analyticLights = 0;
+  bay.root.traverse((object) => {
+    if (object.isDirectionalLight || object.isPointLight || object.isSpotLight || object.isRectAreaLight) {
+      analyticLights += 1;
+    }
+  });
+  assert.equal(analyticLights, 0, 'hero workspace must use emissive practicals only');
+  pool.dispose();
+});
+
+test('maintenance foreground proxies attach to the camera and expose only the active tool phase', () => {
+  const pool = new SceneResourcePool();
+  const bay = buildMaintenanceBay(createMaterials(pool), pool);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+
+  assert.equal(bay.foreground.attach(camera), true);
+  bay.foreground.setStageActive(true);
+  assert.equal(bay.foreground.root.parent, camera);
+  assert.equal(bay.foreground.root.name, 'maintenance-foreground-root');
+  const proxyRoots = {
+    locate: bay.foreground.root.getObjectByName('locate-probe-proxy'),
+    weld: bay.foreground.root.getObjectByName('weld-tool-proxy'),
+    valve: bay.foreground.root.getObjectByName('valve-brace-proxy'),
+  };
+  for (const [phase, expected] of Object.entries(proxyRoots)) {
+    bay.foreground.setPhase(phase);
+    for (const [candidate, proxy] of Object.entries(proxyRoots)) {
+      assert.equal(proxy.visible, candidate === phase, `${phase}:${candidate}`);
+    }
+    assert.equal(expected.visible, true);
+  }
+  bay.foreground.setPhase('complete');
+  assert.equal(Object.values(proxyRoots).some((proxy) => proxy.visible), false);
+
+  const interactionObjects = new Set(bay.interactables.map((target) => target.object));
+  let proxyIsInteractive = false;
+  bay.foreground.root.traverse((object) => {
+    if (interactionObjects.has(object)) proxyIsInteractive = true;
+  });
+  assert.equal(proxyIsInteractive, false);
+  assert.equal(bay.foreground.dispose(), true);
+  assert.equal(bay.foreground.root.parent, null);
+  assert.equal(bay.foreground.attach(camera), false, 'disposed foreground cannot be reattached');
+  pool.dispose();
+});
+
+test('world owns foreground attachment without taking ownership of an existing camera', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+
+  assert.equal(world.attachPlayerCamera(camera), true);
+  assert.equal(world.maintenance.foreground.root.parent, camera);
+  assert.equal(scene.children.includes(camera), true);
+  world.dispose();
+  assert.equal(world.maintenance.foreground.root.parent, null);
+  assert.equal(scene.children.includes(camera), true);
+});
+
+test('world removes an orphan camera it adopted and disposes shared foreground resources once', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const camera = new THREE.PerspectiveCamera();
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  const proxyGeometry = world.maintenance.foreground.root.getObjectByName('procedural-forearm').geometry;
+  let disposeCount = 0;
+  proxyGeometry.addEventListener('dispose', () => { disposeCount += 1; });
+
+  assert.equal(world.attachPlayerCamera(camera), true);
+  assert.equal(camera.parent, scene);
+  assert.equal(world.attachPlayerCamera(camera), true, 'repeat attachment remains idempotent');
+  world.dispose();
+  world.dispose();
+  assert.equal(camera.parent === null, true);
+  assert.equal(disposeCount, 1);
 });
 
 test('reduced motion freezes ambient travel and reveal pulses', () => {
