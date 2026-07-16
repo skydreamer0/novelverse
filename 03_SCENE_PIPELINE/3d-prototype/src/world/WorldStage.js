@@ -1,3 +1,12 @@
+export function shouldTickWorld({ hidden, modalOpen, controlsAvailable, delta } = {}) {
+  return hidden !== true
+    && modalOpen !== true
+    && controlsAvailable === true
+    && Number.isFinite(delta)
+    && delta > 0
+    && delta <= 0.12;
+}
+
 export class WorldStage {
   constructor(orderedZones) {
     this.zones = [...orderedZones];

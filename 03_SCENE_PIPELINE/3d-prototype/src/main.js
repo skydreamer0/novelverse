@@ -151,16 +151,17 @@ function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
   const controlsAvailable = document.pointerLockElement === renderer.domElement || fallbackActive;
+  const modalOpen = ui.isModalOpen() || ui.isEnding();
   maintenanceRuntime.update(delta, {
     hidden: document.hidden,
-    modalOpen: ui.isModalOpen() || ui.isEnding(),
+    modalOpen,
     controlsAvailable,
   });
   if (revealDirector.active) {
     const revealAdvancing = shouldTickReveal({
       active: revealDirector.active,
       hidden: document.hidden,
-      modalOpen: ui.isModalOpen() || ui.isEnding(),
+      modalOpen,
       controlsAvailable,
       delta,
     });
@@ -192,7 +193,11 @@ function animate() {
   controller.update(delta, canMove);
   if (maintenanceRuntime.suspendsMovement()) ui.hideInteraction();
   else interaction.update();
-  world.update(delta);
+  world.update(delta, {
+    hidden: document.hidden,
+    modalOpen,
+    controlsAvailable,
+  });
   renderer.render(scene, camera);
   if (metricsEnabled) {
     const sceneMetrics = sampleSceneMetrics(performance.now(), camera);

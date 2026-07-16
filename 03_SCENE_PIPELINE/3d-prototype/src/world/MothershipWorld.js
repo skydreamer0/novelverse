@@ -8,7 +8,7 @@ import { buildDeploymentBelt } from './buildDeploymentBelt.js';
 import { EXTERIOR_QUALITY } from './buildExteriorScaleLayers.js';
 import { deriveMaintenanceFeedback } from './MaintenanceFeedback.js';
 import { setFractureReducedMotion, updateFractureWound } from './FractureMaterial.js';
-import { WorldStage } from './WorldStage.js';
+import { shouldTickWorld, WorldStage } from './WorldStage.js';
 
 const STAGE_BY_BEAT = Object.freeze({
   maintenance: 'maintenance',
@@ -61,10 +61,15 @@ function createZoneAdapter({
   applyStory,
   update,
   originalLightVisibility,
+  stageGatedLights,
   additionalLights = [],
 }) {
   const rememberLightVisibility = (object) => {
-    if (!isAnalyticLight(object) || originalLightVisibility.has(object)) return;
+    if (
+      !isAnalyticLight(object)
+      || originalLightVisibility.has(object)
+      || stageGatedLights.has(object)
+    ) return;
     originalLightVisibility.set(object, object.visible);
   };
   const forEachOwnedLight = (callback) => {
@@ -87,8 +92,19 @@ function createZoneAdapter({
     },
     setLightsActive(active) {
       forEachOwnedLight((object) => {
-        rememberLightVisibility(object);
-        object.visible = active === true ? originalLightVisibility.get(object) : false;
+        if (active === true) {
+          if (!stageGatedLights.has(object)) {
+            originalLightVisibility.set(object, object.visible);
+          }
+          object.visible = originalLightVisibility.get(object);
+          stageGatedLights.delete(object);
+          return;
+        }
+        if (!stageGatedLights.has(object)) {
+          originalLightVisibility.set(object, object.visible);
+        }
+        object.visible = false;
+        stageGatedLights.add(object);
       });
     },
     applyStory,
@@ -202,6 +218,7 @@ export class MothershipWorld {
       return [id, portal];
     }));
     const originalLightVisibility = new WeakMap();
+    const stageGatedLights = new WeakSet();
     const adapters = [
       createZoneAdapter({
         id: 'maintenance',
@@ -210,6 +227,7 @@ export class MothershipWorld {
         applyStory: (snapshot) => this.#applyMaintenanceProgress(snapshot),
         update: (delta) => this.#updateMaintenance(delta),
         originalLightVisibility,
+        stageGatedLights,
         additionalLights: [this.maintenanceLight],
       }),
       createZoneAdapter({
@@ -219,6 +237,7 @@ export class MothershipWorld {
         applyStory: (snapshot) => this.#setTargetEnabled('terminal', snapshot.beat === 'terminal'),
         update: () => {},
         originalLightVisibility,
+        stageGatedLights,
         additionalLights: [corridorLight],
       }),
       createZoneAdapter({
@@ -228,6 +247,7 @@ export class MothershipWorld {
         applyStory: (snapshot) => this.#setTargetEnabled('sulan', snapshot.beat === 'black-market'),
         update: () => {},
         originalLightVisibility,
+        stageGatedLights,
       }),
       createZoneAdapter({
         id: 'deployment',
@@ -236,6 +256,7 @@ export class MothershipWorld {
         applyStory: (snapshot) => this.#setTargetEnabled('airlock', snapshot.beat === 'deployment'),
         update: () => {},
         originalLightVisibility,
+        stageGatedLights,
       }),
       createZoneAdapter({
         id: 'exterior',
@@ -247,6 +268,7 @@ export class MothershipWorld {
         ),
         update: (delta) => this.#updateExterior(delta),
         originalLightVisibility,
+        stageGatedLights,
         additionalLights: [exteriorLight],
       }),
     ];
@@ -417,9 +439,15 @@ export class MothershipWorld {
   }
 
   update(delta, frameContext = {}) {
-    if (!Number.isFinite(delta) || delta < 0) return;
+    const activeFrameContext = {
+      hidden: false,
+      modalOpen: false,
+      controlsAvailable: true,
+      ...frameContext,
+    };
+    if (!shouldTickWorld({ ...activeFrameContext, delta })) return;
     this.elapsed += delta;
-    this.worldStage.update(delta, { ...frameContext, elapsed: this.elapsed });
+    this.worldStage.update(delta, { ...activeFrameContext, elapsed: this.elapsed });
   }
 
   #updateMaintenance(delta) {

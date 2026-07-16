@@ -238,13 +238,13 @@ test('inactive maintenance and exterior ambient animation stays frozen', () => {
   const initialFan = fan.rotation.z;
   const initialTrain = train.position.z;
 
-  world.update(0.25);
+  world.update(0.1);
   assert.notEqual(fan.rotation.z, initialFan);
   assert.equal(train.position.z, initialTrain);
 
   world.activateStage('reveal');
   const activeFan = fan.rotation.z;
-  world.update(0.25);
+  world.update(0.1);
   assert.equal(fan.rotation.z, activeFan);
   assert.notEqual(train.position.z, initialTrain);
   world.dispose();
@@ -264,6 +264,64 @@ test('invalid world deltas cannot corrupt active animation clocks', () => {
   world.update(0.1);
   assert.equal(world.elapsed, 0.1);
   assert.equal(world.maintenanceAnimationElapsed, 0.1);
+  world.dispose();
+});
+
+for (const {
+  label,
+  beat,
+  pausedContext,
+  animationElapsed,
+  getTransform,
+} of [
+  {
+    label: 'hidden maintenance',
+    beat: 'maintenance',
+    pausedContext: { hidden: true, modalOpen: false, controlsAvailable: true },
+    animationElapsed: 'maintenanceAnimationElapsed',
+    getTransform: (world) => world.maintenance.handles.fanBlades[0].rotation.z,
+  },
+  {
+    label: 'modal exterior',
+    beat: 'reveal',
+    pausedContext: { hidden: false, modalOpen: true, controlsAvailable: true },
+    animationElapsed: 'exteriorAnimationElapsed',
+    getTransform: (world) => world.deployment.handles.serviceTrain.position.z,
+  },
+]) {
+  test(`paused ${label} frames freeze world and active-zone animation`, () => {
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+    const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+    world.activateStage(beat);
+    const initialTransform = getTransform(world);
+
+    world.update(0.1, pausedContext);
+
+    assert.equal(world.elapsed, 0);
+    assert.equal(world[animationElapsed], 0);
+    assert.equal(getTransform(world), initialTransform);
+
+    world.update(0.1, { hidden: false, modalOpen: false, controlsAvailable: true });
+
+    assert.equal(world.elapsed, 0.1);
+    assert.equal(world[animationElapsed], 0.1);
+    assert.notEqual(getTransform(world), initialTransform);
+    world.dispose();
+  });
+}
+
+test('MothershipWorld update defaults omitted frame context to an active programmatic frame', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+  const fanRotation = world.maintenance.handles.fanBlades[0].rotation.z;
+
+  world.update(0.1);
+
+  assert.equal(world.elapsed, 0.1);
+  assert.equal(world.maintenanceAnimationElapsed, 0.1);
+  assert.notEqual(world.maintenance.handles.fanBlades[0].rotation.z, fanRotation);
   world.dispose();
 });
 
@@ -307,12 +365,15 @@ test('airlock analytic lights follow active ownership without losing authored vi
   world.activateStage('reveal');
   assert.equal(visibleLight.visible, true);
   assert.equal(authoredHiddenLight.visible, false);
+
+  visibleLight.visible = false;
+  authoredHiddenLight.visible = true;
   world.activateStage('terminal');
   assert.equal(visibleLight.visible, false);
   assert.equal(authoredHiddenLight.visible, false);
   world.activateStage('reveal');
-  assert.equal(visibleLight.visible, true);
-  assert.equal(authoredHiddenLight.visible, false);
+  assert.equal(visibleLight.visible, false);
+  assert.equal(authoredHiddenLight.visible, true);
   world.dispose();
 });
 

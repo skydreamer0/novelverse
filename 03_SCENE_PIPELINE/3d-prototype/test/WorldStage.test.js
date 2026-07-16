@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WorldStage } from '../src/world/WorldStage.js';
+import { shouldTickWorld, WorldStage } from '../src/world/WorldStage.js';
 
 function createZone(id) {
   const calls = {
@@ -115,6 +115,26 @@ test('WorldStage ignores invalid deltas before active-zone animation', () => {
   assert.deepEqual(maintenance.calls.updates, []);
   stage.update(0.1, { frame: 4 });
   assert.deepEqual(maintenance.calls.updates, [[0.1, { frame: 4 }]]);
+});
+
+test('shouldTickWorld accepts only an active, bounded frame', () => {
+  const activeFrame = {
+    hidden: false,
+    modalOpen: false,
+    controlsAvailable: true,
+    delta: 0.1,
+  };
+
+  assert.equal(shouldTickWorld(activeFrame), true);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: 0.12 }), true);
+  assert.equal(shouldTickWorld({ ...activeFrame, hidden: true }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, modalOpen: true }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, controlsAvailable: false }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: Number.NaN }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: Number.POSITIVE_INFINITY }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: -0.01 }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: 0 }), false);
+  assert.equal(shouldTickWorld({ ...activeFrame, delta: 0.120_001 }), false);
 });
 
 test('WorldStage disposes each adapter and portal at most once', () => {
