@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { addGratedFloor, addHullRibs, statusLight } from './materials.js';
 
-export function buildMaintenanceBay(materials) {
+export function buildMaintenanceBay(materials, pool) {
   const root = new THREE.Group();
   root.name = 'maintenance-bay';
-  addGratedFloor(root, 0, 24, materials.grate);
-  addHullRibs(root, 10, -12, materials.rib, 4);
+  addGratedFloor(root, 0, 24, materials.grate, pool);
+  addHullRibs(root, 10, -12, materials.rib, 4, pool);
 
   const abyss = new THREE.Mesh(new THREE.BoxGeometry(9, 18, 25), new THREE.MeshBasicMaterial({ color: 0x010203 }));
   abyss.position.set(0, -9.3, 0);
@@ -34,7 +34,7 @@ export function buildMaintenanceBay(materials) {
     const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.22, 12), materials.rust);
     socket.rotation.x = Math.PI / 2;
     socket.position.z = 1.55;
-    const spark = statusLight(0xd28b42, 0.55);
+    const spark = statusLight(0xd28b42, 0.55, pool);
     spark.scale.setScalar(0.5);
     spark.position.set(0.1, 0.08, 1.72);
     cable.add(sheath, socket, spark);
@@ -48,7 +48,7 @@ export function buildMaintenanceBay(materials) {
   joint.rotation.z = Math.PI / 2;
   joint.position.set(0.75, 1.1, -5.9);
   root.add(joint);
-  const weldSeam = statusLight(0xff923d, 0.25);
+  const weldSeam = statusLight(0xff923d, 0.25, pool);
   weldSeam.geometry = new THREE.BoxGeometry(0.72, 0.08, 0.08);
   weldSeam.position.copy(joint.position).add(new THREE.Vector3(0, 0.18, 0));
   weldSeam.scale.x = 0.25;
@@ -73,14 +73,14 @@ export function buildMaintenanceBay(materials) {
   root.add(gauge);
 
   const lights = [0xff382f, 0xe7a82b, 0x51df7b].map((color, index) => {
-    const light = statusLight(color, index === 0 ? 2.3 : 0.15);
+    const light = statusLight(color, index === 0 ? 2.3 : 0.15, pool);
     light.position.set(-0.45 + index * 0.45, 2.1, -6.13);
     root.add(light);
     return light;
   });
 
   const powerChain = Array.from({ length: 6 }, (_, index) => {
-    const light = statusLight(index < 2 ? 0xe7a82b : 0x51df7b, 0.08);
+    const light = statusLight(index < 2 ? 0xe7a82b : 0x51df7b, 0.08, pool);
     light.geometry = new THREE.BoxGeometry(0.65, 0.12, 0.16);
     light.position.set(index % 2 ? 3.9 : -3.9, 3.7, -7.5 - index * 2.1);
     root.add(light);

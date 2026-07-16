@@ -7,6 +7,7 @@ import {
   createSceneMetricsSampler,
   sampleRendererInfo,
 } from '../src/dev/SceneMetrics.js';
+import { MothershipWorld } from '../src/world/MothershipWorld.js';
 
 test('collectSceneMetrics counts graph potential from live scene objects', () => {
   const root = new THREE.Group();
@@ -161,4 +162,25 @@ test('createSceneMetricsSampler refreshes graph potential only at a bounded inte
   assert.equal(refreshed.graph.meshes, 2);
   assert.equal(refreshed.activeLights, 2);
   assert.ok(traversals > firstTraversalCount);
+});
+
+test('high-tier world instances static repetition below interim graph ceilings', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+
+  const metrics = collectSceneMetrics(scene);
+
+  assert.ok(metrics.instancedMeshes > 0);
+  assert.ok(metrics.meshes < 280, `expected fewer than 280 meshes, received ${metrics.meshes}`);
+  assert.ok(
+    metrics.uniqueGeometries < 200,
+    `expected fewer than 200 unique geometries, received ${metrics.uniqueGeometries}`,
+  );
+  assert.equal(
+    metrics.triangles,
+    32854,
+    'instance triangle potential must preserve the pre-optimization high-tier topology',
+  );
+  world.dispose();
 });

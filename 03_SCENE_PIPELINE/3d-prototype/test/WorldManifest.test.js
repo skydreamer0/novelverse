@@ -5,6 +5,7 @@ import { collectSceneMetrics } from '../src/dev/SceneMetrics.js';
 import { MothershipWorld, WORLD_MANIFEST } from '../src/world/MothershipWorld.js';
 import { buildMaintenanceBay } from '../src/world/buildMaintenanceBay.js';
 import { createMaterials } from '../src/world/materials.js';
+import { SceneResourcePool } from '../src/world/SceneResourcePool.js';
 
 test('world zones follow chapter 1 order with unique ids', () => {
   assert.deepEqual(WORLD_MANIFEST.zones.map((zone) => zone.id), [
@@ -55,7 +56,8 @@ test('maintenance bay exposes skill interaction and power-chain cues', () => {
 });
 
 test('candidate cables begin with identical visual treatment', () => {
-  const bay = buildMaintenanceBay(createMaterials());
+  const pool = new SceneResourcePool();
+  const bay = buildMaintenanceBay(createMaterials(pool), pool);
   const sheathColors = bay.handles.cableCandidates.map((cable) => cable.children[0].material.color.getHex());
   const sparkColors = bay.handles.sparkAnchors.map((spark) => spark.material.color.getHex());
   const sparkIntensity = bay.handles.sparkAnchors.map((spark) => spark.material.emissiveIntensity);
@@ -65,6 +67,7 @@ test('candidate cables begin with identical visual treatment', () => {
   assert.equal(new Set(sparkColors).size, 1);
   assert.equal(new Set(sparkIntensity).size, 1);
   assert.equal(new Set(sparkScales).size, 1);
+  pool.dispose();
 });
 
 test('reduced motion freezes ambient travel and reveal pulses', () => {

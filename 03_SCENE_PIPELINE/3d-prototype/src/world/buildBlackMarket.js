@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { addGratedFloor, addHullRibs } from './materials.js';
+import { createInstancedMesh } from './SceneResourcePool.js';
 
-export function buildBlackMarket(materials) {
+export function buildBlackMarket(materials, pool, { qualityTier = 'high' } = {}) {
   const root = new THREE.Group();
   root.name = 'black-market';
-  addGratedFloor(root, -79, 32, materials.grate);
-  addHullRibs(root, -62, -96, materials.rib, 5);
+  addGratedFloor(root, -79, 32, materials.grate, pool);
+  addHullRibs(root, -62, -96, materials.rib, 5, pool);
 
   const chamber = new THREE.Mesh(new THREE.CylinderGeometry(5.1, 5.1, 32, 20, 1, true), materials.hullDark);
   chamber.rotation.x = Math.PI / 2;
@@ -15,11 +16,17 @@ export function buildBlackMarket(materials) {
   const bar = new THREE.Mesh(new THREE.BoxGeometry(7, 1.2, 1.4), materials.rust);
   bar.position.set(0, 0.65, -87);
   root.add(bar);
+  const jarTransforms = [];
   for (let i = 0; i < 7; i += 1) {
-    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.85, 12), materials.glass);
-    jar.position.set(-2.7 + i * 0.9, 1.45, -87);
-    root.add(jar);
+    jarTransforms.push(new THREE.Matrix4().makeTranslation(-2.7 + i * 0.9, 1.45, -87));
   }
+  const jars = createInstancedMesh({
+    geometry: pool.geometry('black-market-jar', () => new THREE.CylinderGeometry(0.24, 0.24, 0.85, 12)),
+    material: qualityTier === 'low' ? materials.glassLow : materials.glass,
+    transforms: jarTransforms,
+  });
+  jars.name = 'black-market-jars';
+  root.add(jars);
 
   for (let x = -3; x <= 3; x += 1.2) {
     const led = new THREE.PointLight(0xb62cff, 0.7, 4.5);

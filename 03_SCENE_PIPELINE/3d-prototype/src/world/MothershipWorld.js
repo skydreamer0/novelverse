@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createMaterials } from './materials.js';
+import { SceneResourcePool } from './SceneResourcePool.js';
 import { buildMaintenanceBay } from './buildMaintenanceBay.js';
 import { buildTerminalCorridor } from './buildTerminalCorridor.js';
 import { buildBlackMarket } from './buildBlackMarket.js';
@@ -50,8 +51,11 @@ export const WORLD_MANIFEST = Object.freeze({
 export class MothershipWorld {
   constructor(scene, { qualityTier = 'high', reducedMotion = false } = {}) {
     this.scene = scene;
-    this.materials = createMaterials();
+    this.resourcePool = new SceneResourcePool();
+    this.materials = createMaterials(this.resourcePool);
     this.interactables = [];
+    this.sceneObjects = [];
+    this.disposed = false;
     this.elapsed = 0;
     this.shake = 0;
     this.maintenanceSnapshot = null;
@@ -63,31 +67,62 @@ export class MothershipWorld {
     this.reducedMotion = reducedMotion === true;
     this.interiorFogDensity = this.scene.fog?.density ?? 0.018;
 
-    this.maintenance = this.#add(buildMaintenanceBay(this.materials));
-    this.terminal = this.#add(buildTerminalCorridor(this.materials));
-    this.market = this.#add(buildBlackMarket(this.materials));
-    this.deployment = this.#add(buildDeploymentBelt(this.materials, { qualityTier, reducedMotion }));
+    this.maintenance = this.#add(buildMaintenanceBay(this.materials, this.resourcePool));
+    this.terminal = this.#add(buildTerminalCorridor(this.materials, this.resourcePool));
+    this.market = this.#add(buildBlackMarket(this.materials, this.resourcePool, { qualityTier }));
+    this.deployment = this.#add(buildDeploymentBelt(this.materials, this.resourcePool, { qualityTier, reducedMotion }));
 
-    this.scene.add(new THREE.AmbientLight(0x31404a, 0.38));
+    const ambientLight = new THREE.AmbientLight(0x31404a, 0.38);
+    this.scene.add(ambientLight);
+    this.sceneObjects.push(ambientLight);
     this.maintenanceLight = new THREE.PointLight(0xe09a58, 2.1, 26);
     this.maintenanceLight.position.set(0, 3.8, 2);
     this.scene.add(this.maintenanceLight);
+    this.sceneObjects.push(this.maintenanceLight);
     const corridorLight = new THREE.PointLight(0x76949a, 1.5, 45);
     corridorLight.position.set(0, 3.4, -40);
     this.scene.add(corridorLight);
+    this.sceneObjects.push(corridorLight);
     const exteriorLight = new THREE.DirectionalLight(0x95b9cf, 2.2);
     exteriorLight.position.set(30, 50, -120);
     this.scene.add(exteriorLight);
+    this.sceneObjects.push(exteriorLight);
   }
 
   #add(zone) {
     this.scene.add(zone.root);
+    this.sceneObjects.push(zone.root);
     this.interactables.push(...zone.interactables);
     return zone;
   }
 
   getInteractables() {
     return this.interactables;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const pooled = new Set([
+      ...this.resourcePool.geometries.values(),
+      ...this.resourcePool.materials.values(),
+    ]);
+    const disposed = new Set();
+    const disposeOwned = (resource) => {
+      if (!resource || pooled.has(resource) || disposed.has(resource)) return;
+      resource.dispose?.();
+      disposed.add(resource);
+    };
+    for (const object of this.sceneObjects) {
+      object.traverse?.((child) => {
+        disposeOwned(child.geometry);
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.forEach(disposeOwned);
+      });
+    }
+    this.resourcePool.dispose();
+    this.sceneObjects.forEach((object) => object.removeFromParent());
+    this.interactables.length = 0;
   }
 
   setProgress(snapshot) {

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { addGratedFloor, addHullRibs, statusLight } from './materials.js';
 
-export function buildTerminalCorridor(materials) {
+export function buildTerminalCorridor(materials, pool) {
   const root = new THREE.Group();
   root.name = 'terminal-corridor';
-  addGratedFloor(root, -36, 38, materials.grate);
-  addHullRibs(root, -17, -55, materials.rib, 5);
+  addGratedFloor(root, -36, 38, materials.grate, pool);
+  addHullRibs(root, -17, -55, materials.rib, 5, pool);
 
   for (let z = -20; z >= -52; z -= 6) {
     for (const x of [-3.6, 3.6]) {
@@ -14,7 +14,7 @@ export function buildTerminalCorridor(materials) {
       wall.rotation.z = x < 0 ? -0.08 : 0.08;
       root.add(wall);
     }
-    const tube = statusLight(z % 12 === 0 ? 0x1b2020 : 0xe0aa61, z % 12 === 0 ? 0.05 : 1.7);
+    const tube = statusLight(z % 12 === 0 ? 0x1b2020 : 0xe0aa61, z % 12 === 0 ? 0.05 : 1.7, pool);
     tube.geometry = new THREE.BoxGeometry(2.8, 0.08, 0.16);
     tube.position.set(0, 4.55, z);
     root.add(tube);

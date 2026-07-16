@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addGratedFloor, statusLight } from './materials.js';
+import { createInstancedMesh } from './SceneResourcePool.js';
 
 export const EXTERIOR_QUALITY = Object.freeze({
   low: Object.freeze({ hullSections: 7, navigationLights: 18, stars: 360, maintenancePods: 2 }),
@@ -15,23 +16,31 @@ function seededRandom(seed) {
   };
 }
 
-function buildForeground(materials) {
+function buildForeground(materials, pool) {
   const root = new THREE.Group();
   root.name = 'exterior-foreground';
-  addGratedFloor(root, -166, 42, materials.grate);
+  addGratedFloor(root, -166, 42, materials.grate, pool);
 
   const railMaterial = materials.rib.clone();
   railMaterial.color.setHex(0x303a3f);
+  const unitBox = pool.geometry('unit-box', () => new THREE.BoxGeometry(1, 1, 1));
+  const railTransforms = [];
+  const postTransforms = [];
   for (const x of [-4.35, 4.35]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 40), railMaterial);
-    rail.position.set(x, 0.68, -165);
-    root.add(rail);
+    const rail = new THREE.Matrix4().makeScale(0.12, 1.15, 40);
+    rail.setPosition(x, 0.68, -165);
+    railTransforms.push(rail);
     for (let z = -146; z >= -184; z -= 4.75) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.4, 0.18), railMaterial);
-      post.position.set(x, 0.65, z);
-      root.add(post);
+      const post = new THREE.Matrix4().makeScale(0.18, 1.4, 0.18);
+      post.setPosition(x, 0.65, z);
+      postTransforms.push(post);
     }
   }
+  const rails = createInstancedMesh({ geometry: unitBox, material: railMaterial, transforms: railTransforms });
+  rails.name = 'exterior-static-rails';
+  const railPosts = createInstancedMesh({ geometry: unitBox, material: railMaterial, transforms: postTransforms });
+  railPosts.name = 'exterior-static-rail-posts';
+  root.add(rails, railPosts);
 
   const umbilicals = new THREE.Group();
   const cableMaterial = new THREE.MeshStandardMaterial({ color: 0x1b2326, roughness: 0.94, metalness: 0.38 });
@@ -69,7 +78,7 @@ function buildForeground(materials) {
   return { root, crewSilhouettes, umbilicals };
 }
 
-function buildMidground(materials, config) {
+function buildMidground(materials, pool, config) {
   const root = new THREE.Group();
   root.name = 'exterior-midground';
 
@@ -97,7 +106,7 @@ function buildMidground(materials, config) {
     car.position.z = i * 3.55;
     car.castShadow = true;
     serviceTrain.add(car);
-    const lamp = statusLight(i === 0 ? 0xff7b3b : 0x79c8d6, 2.2);
+    const lamp = statusLight(i === 0 ? 0xff7b3b : 0x79c8d6, 2.2, pool);
     lamp.position.set(0, 0.18, i * 3.55 - 1.58);
     lamp.scale.set(1.2, 0.7, 0.7);
     serviceTrain.add(lamp);
@@ -111,7 +120,7 @@ function buildMidground(materials, config) {
     pod.name = `maintenance-pod-${i + 1}`;
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 8), materials.hull);
     shell.scale.set(1.35, 0.75, 1.7);
-    const lens = statusLight(i % 2 ? 0xff8b43 : 0x75d9ec, 3.2);
+    const lens = statusLight(i % 2 ? 0xff8b43 : 0x75d9ec, 3.2, pool);
     lens.position.set(0, 0, -0.92);
     lens.scale.set(1.1, 0.55, 0.55);
     pod.add(shell, lens);
@@ -132,9 +141,10 @@ function buildMidground(materials, config) {
   return { root, serviceTrain, maintenancePods, workLights };
 }
 
-function buildFarHull(materials, config) {
+function buildFarHull(materials, pool, config) {
   const root = new THREE.Group();
   root.name = 'exterior-far-hull';
+  const unitBox = pool.geometry('unit-box', () => new THREE.BoxGeometry(1, 1, 1));
 
   const shadowCards = new THREE.Group();
   const shadowMaterial = new THREE.MeshBasicMaterial({
@@ -144,16 +154,25 @@ function buildFarHull(materials, config) {
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+  const shadowTransforms = [];
   for (const [x, y, z, width, height, rz] of [
     [-31, 18, -213, 31, 96, -0.34],
     [31, 18, -213, 31, 96, 0.34],
     [0, 25, -241, 46, 78, 0],
   ]) {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(width, height), shadowMaterial);
-    card.position.set(x, y, z);
-    card.rotation.set(-Math.PI / 2, 0, rz);
-    shadowCards.add(card);
+    shadowTransforms.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, rz)),
+      new THREE.Vector3(width, height, 1),
+    ));
   }
+  const shadowBatch = createInstancedMesh({
+    geometry: pool.geometry('unit-plane', () => new THREE.PlaneGeometry(1, 1)),
+    material: shadowMaterial,
+    transforms: shadowTransforms,
+  });
+  shadowBatch.name = 'far-hull-shadow-cards';
+  shadowCards.add(shadowBatch);
   root.add(shadowCards);
 
   const hullStrips = new THREE.Group();
@@ -164,39 +183,60 @@ function buildFarHull(materials, config) {
   exteriorHull.metalness = 0.82;
   const seam = new THREE.MeshBasicMaterial({ color: 0x73949a, transparent: true, opacity: 0.38 });
   const half = (config.hullSections - 1) / 2;
+  const stripTransforms = [];
+  const seamTransforms = [];
   for (let i = 0; i < config.hullSections; i += 1) {
     const lane = i - half;
     const normalized = lane / Math.max(1, half);
     const x = normalized * 31;
     const y = 12.5 + Math.pow(Math.abs(normalized), 1.65) * 15;
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(6.15, 0.92, 132), exteriorHull);
-    strip.position.set(x, y, -214);
-    strip.rotation.z = -normalized * 0.37;
-    strip.castShadow = true;
-    strip.receiveShadow = true;
-    hullStrips.add(strip);
-
-    const channel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 129), seam);
-    channel.position.set(x + 3.02, y - 0.52, -214);
-    channel.rotation.z = -normalized * 0.37;
-    hullStrips.add(channel);
+    const rotation = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 0, 1),
+      -normalized * 0.37,
+    );
+    stripTransforms.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, -214),
+      rotation,
+      new THREE.Vector3(6.15, 0.92, 132),
+    ));
+    seamTransforms.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x + 3.02, y - 0.52, -214),
+      rotation,
+      new THREE.Vector3(0.1, 0.07, 129),
+    ));
   }
+  const strips = createInstancedMesh({ geometry: unitBox, material: exteriorHull, transforms: stripTransforms });
+  strips.name = 'far-hull-armor-strips';
+  strips.castShadow = true;
+  strips.receiveShadow = true;
+  const seams = createInstancedMesh({ geometry: unitBox, material: seam, transforms: seamTransforms });
+  seams.name = 'far-hull-seams';
+  hullStrips.add(strips, seams);
   root.add(hullStrips);
 
   const crossRibs = new THREE.Group();
+  const crossRibTransforms = [];
   for (let z = -158; z >= -268; z -= 18.5) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(37, 0.46, 8, 48, Math.PI), materials.rib);
-    rib.position.set(0, -7.5, z);
-    rib.scale.y = 0.62;
-    crossRibs.add(rib);
+    crossRibTransforms.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(0, -7.5, z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(1, 0.62, 1),
+    ));
   }
+  const crossRibBatch = createInstancedMesh({
+    geometry: pool.geometry('far-hull-cross-rib', () => new THREE.TorusGeometry(37, 0.46, 8, 48, Math.PI)),
+    material: materials.rib,
+    transforms: crossRibTransforms,
+  });
+  crossRibBatch.name = 'far-hull-cross-ribs';
+  crossRibs.add(crossRibBatch);
   root.add(crossRibs);
 
   const navigationLights = [];
   for (let i = 0; i < config.navigationLights; i += 1) {
     const side = i % 2 ? 1 : -1;
     const lane = Math.floor(i / 2) % 7;
-    const light = statusLight(i % 11 === 0 ? 0xff4b2d : 0x7fc9d6, 1.5);
+    const light = statusLight(i % 11 === 0 ? 0xff4b2d : 0x7fc9d6, 1.5, pool);
     light.position.set(side * (9 + lane * 3.2), 13 + lane * 1.45, -158 - Math.floor(i / 14) * 27 - lane * 2.2);
     light.scale.set(0.72, 0.5, 1.8);
     root.add(light);
@@ -208,7 +248,7 @@ function buildFarHull(materials, config) {
   powerRoot.name = 'd9-power-band';
   for (let i = 0; i < 24; i += 1) {
     const normalized = (i / 23) * 2 - 1;
-    const light = statusLight(0x94edff, 0.03);
+    const light = statusLight(0x94edff, 0.03, pool);
     const hullY = 12.5 + Math.pow(Math.abs(normalized), 1.65) * 15;
     light.geometry = new THREE.BoxGeometry(1.75, 0.22, 1.25);
     light.position.set(normalized * 28, hullY - 0.62, -204);
@@ -237,13 +277,13 @@ function buildFarHull(materials, config) {
   return { root, shadowCards, hullStrips, crossRibs, navigationLights, d9PowerBand, stars };
 }
 
-export function buildExteriorScaleLayers(materials, { qualityTier = 'high' } = {}) {
+export function buildExteriorScaleLayers(materials, pool, { qualityTier = 'high' } = {}) {
   const config = EXTERIOR_QUALITY[qualityTier] ?? EXTERIOR_QUALITY.high;
   const root = new THREE.Group();
   root.name = 'exterior-scale-layers';
-  const foreground = buildForeground(materials);
-  const midground = buildMidground(materials, config);
-  const farHull = buildFarHull(materials, config);
+  const foreground = buildForeground(materials, pool);
+  const midground = buildMidground(materials, pool, config);
+  const farHull = buildFarHull(materials, pool, config);
   root.add(foreground.root, midground.root, farHull.root);
 
   const nearFill = new THREE.PointLight(0x8fc4d2, 380, 92, 1.3);
