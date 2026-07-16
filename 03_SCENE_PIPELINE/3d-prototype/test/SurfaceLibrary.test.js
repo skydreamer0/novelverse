@@ -165,6 +165,7 @@ test('renderer policy is a pure profile translation and shadow bounds stay const
   });
   assert.equal(low.outputColorSpace, THREE.SRGBColorSpace);
   assert.equal(low.toneMapping, THREE.ACESFilmicToneMapping);
+  assert.equal(low.shadowMapType, THREE.PCFSoftShadowMap);
   assert.notStrictEqual(high, createRendererPolicy(SURFACE_PROFILES.high));
 
   const highLight = new THREE.SpotLight();

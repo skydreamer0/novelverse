@@ -49,6 +49,16 @@ test('QualityManager applies the selected surface renderer policy with runtime s
     assert.equal(renderer.shadowMap.type, THREE.PCFSoftShadowMap);
     assert.equal(renderer.shadowMap.enabled, true);
     assert.equal(globalThis.document.documentElement.dataset.quality, 'high');
+
+    quality.tier = 'low';
+    quality.preset = QUALITY_PRESETS.low;
+    quality.surfaceProfile = SURFACE_PROFILES.low;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = null;
+    quality.apply();
+    assert.equal(renderer.shadowMap.type, THREE.PCFSoftShadowMap);
+    assert.equal(renderer.shadowMap.enabled, false);
+    assert.equal(globalThis.document.documentElement.dataset.quality, 'low');
   } finally {
     globalThis.window = originalWindow;
     globalThis.document = originalDocument;

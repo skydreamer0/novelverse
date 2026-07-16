@@ -9,7 +9,7 @@ export const SURFACE_PROFILES = Object.freeze({
     toneMapping: 'aces',
     exposure: 0.84,
     shadows: false,
-    shadowType: 'disabled',
+    shadowType: 'pcf-soft',
     shadowMapSize: 0,
     ao: false,
     bloom: false,
