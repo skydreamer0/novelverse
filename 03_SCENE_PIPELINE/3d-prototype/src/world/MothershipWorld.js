@@ -8,6 +8,99 @@ import { buildDeploymentBelt } from './buildDeploymentBelt.js';
 import { EXTERIOR_QUALITY } from './buildExteriorScaleLayers.js';
 import { deriveMaintenanceFeedback } from './MaintenanceFeedback.js';
 import { setFractureReducedMotion, updateFractureWound } from './FractureMaterial.js';
+import { WorldStage } from './WorldStage.js';
+
+const STAGE_BY_BEAT = Object.freeze({
+  maintenance: 'maintenance',
+  terminal: 'terminal',
+  'black-market': 'black-market',
+  deployment: 'deployment',
+  reveal: 'exterior',
+  complete: 'exterior',
+});
+
+const PORTAL_Z = Object.freeze({
+  maintenance: 11,
+  terminal: -15,
+  'black-market': -59,
+  deployment: -99,
+  exterior: -145,
+});
+
+function isAnalyticLight(object) {
+  return object.isDirectionalLight
+    || object.isPointLight
+    || object.isSpotLight
+    || object.isRectAreaLight;
+}
+
+function createPortalProxy(id, z, pool) {
+  const root = new THREE.Group();
+  root.name = `portal-${id}`;
+  root.position.z = z;
+  const geometry = pool.geometry('stage-portal-frame', () => new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-4.2, 0.05, 0), new THREE.Vector3(-4.2, 5.6, 0),
+    new THREE.Vector3(-4.2, 5.6, 0), new THREE.Vector3(4.2, 5.6, 0),
+    new THREE.Vector3(4.2, 5.6, 0), new THREE.Vector3(4.2, 0.05, 0),
+    new THREE.Vector3(-4.2, 0.05, 0), new THREE.Vector3(4.2, 0.05, 0),
+  ]));
+  const material = pool.material('stage-portal-line', () => new THREE.LineBasicMaterial({
+    color: 0xb47b45,
+    transparent: true,
+    opacity: 0.45,
+  }));
+  root.add(new THREE.LineSegments(geometry, material));
+  root.visible = false;
+  return root;
+}
+
+function createZoneAdapter({
+  id,
+  root,
+  portal,
+  applyStory,
+  update,
+  originalLightVisibility,
+  additionalLights = [],
+}) {
+  const rememberLightVisibility = (object) => {
+    if (!isAnalyticLight(object) || originalLightVisibility.has(object)) return;
+    originalLightVisibility.set(object, object.visible);
+  };
+  const forEachOwnedLight = (callback) => {
+    const ownedLights = new Set(additionalLights.filter(isAnalyticLight));
+    root.traverse((object) => {
+      if (isAnalyticLight(object)) ownedLights.add(object);
+    });
+    ownedLights.forEach(callback);
+  };
+  forEachOwnedLight(rememberLightVisibility);
+  let disposed = false;
+  const adapter = {
+    id,
+    root,
+    portal,
+    active: false,
+    setActive(active) {
+      adapter.active = active === true;
+      root.visible = adapter.active;
+    },
+    setLightsActive(active) {
+      forEachOwnedLight((object) => {
+        rememberLightVisibility(object);
+        object.visible = active === true ? originalLightVisibility.get(object) : false;
+      });
+    },
+    applyStory,
+    update,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      root.removeFromParent();
+    },
+  };
+  return adapter;
+}
 
 export const WORLD_MANIFEST = Object.freeze({
   maintenanceClearance: 4,
@@ -57,6 +150,8 @@ export class MothershipWorld {
     this.sceneObjects = [];
     this.disposed = false;
     this.elapsed = 0;
+    this.maintenanceAnimationElapsed = 0;
+    this.exteriorAnimationElapsed = 0;
     this.shake = 0;
     this.maintenanceSnapshot = null;
     this.maintenanceBlackout = 0;
@@ -71,6 +166,11 @@ export class MothershipWorld {
     this.terminal = this.#add(buildTerminalCorridor(this.materials, this.resourcePool));
     this.market = this.#add(buildBlackMarket(this.materials, this.resourcePool, { qualityTier }));
     this.deployment = this.#add(buildDeploymentBelt(this.materials, this.resourcePool, { qualityTier, reducedMotion }));
+    this.exterior = this.#add({
+      root: this.deployment.exteriorRoot,
+      interactables: [],
+      handles: this.deployment.handles,
+    });
 
     const ambientLight = new THREE.AmbientLight(0x31404a, 0.38);
     this.scene.add(ambientLight);
@@ -87,6 +187,86 @@ export class MothershipWorld {
     exteriorLight.position.set(30, 50, -120);
     this.scene.add(exteriorLight);
     this.sceneObjects.push(exteriorLight);
+
+    const rootsById = {
+      maintenance: this.maintenance.root,
+      terminal: this.terminal.root,
+      'black-market': this.market.root,
+      deployment: this.deployment.root,
+      exterior: this.exterior.root,
+    };
+    const portals = Object.fromEntries(Object.entries(PORTAL_Z).map(([id, z]) => {
+      const portal = createPortalProxy(id, z, this.resourcePool);
+      this.scene.add(portal);
+      this.sceneObjects.push(portal);
+      return [id, portal];
+    }));
+    const originalLightVisibility = new WeakMap();
+    const adapters = [
+      createZoneAdapter({
+        id: 'maintenance',
+        root: rootsById.maintenance,
+        portal: portals.maintenance,
+        applyStory: (snapshot) => this.#applyMaintenanceProgress(snapshot),
+        update: (delta) => this.#updateMaintenance(delta),
+        originalLightVisibility,
+        additionalLights: [this.maintenanceLight],
+      }),
+      createZoneAdapter({
+        id: 'terminal',
+        root: rootsById.terminal,
+        portal: portals.terminal,
+        applyStory: (snapshot) => this.#setTargetEnabled('terminal', snapshot.beat === 'terminal'),
+        update: () => {},
+        originalLightVisibility,
+        additionalLights: [corridorLight],
+      }),
+      createZoneAdapter({
+        id: 'black-market',
+        root: rootsById['black-market'],
+        portal: portals['black-market'],
+        applyStory: (snapshot) => this.#setTargetEnabled('sulan', snapshot.beat === 'black-market'),
+        update: () => {},
+        originalLightVisibility,
+      }),
+      createZoneAdapter({
+        id: 'deployment',
+        root: rootsById.deployment,
+        portal: portals.deployment,
+        applyStory: (snapshot) => this.#setTargetEnabled('airlock', snapshot.beat === 'deployment'),
+        update: () => {},
+        originalLightVisibility,
+      }),
+      createZoneAdapter({
+        id: 'exterior',
+        root: rootsById.exterior,
+        portal: portals.exterior,
+        applyStory: (snapshot) => this.#setTargetEnabled(
+          'fracture',
+          snapshot.beat === 'reveal' && this.revealSnapshot?.traversalOpen === true,
+        ),
+        update: (delta) => this.#updateExterior(delta),
+        originalLightVisibility,
+        additionalLights: [exteriorLight],
+      }),
+    ];
+    const adaptersById = new Map(adapters.map((adapter) => [adapter.id, adapter]));
+    const targetZone = {
+      'cable-a': 'maintenance',
+      'cable-b': 'maintenance',
+      'cable-c': 'maintenance',
+      joint: 'maintenance',
+      valve: 'maintenance',
+      terminal: 'terminal',
+      sulan: 'black-market',
+      airlock: 'deployment',
+      fracture: 'exterior',
+    };
+    this.interactables.forEach((target) => {
+      target.zone = adaptersById.get(targetZone[target.id]);
+    });
+    this.worldStage = new WorldStage(adapters);
+    this.worldStage.activate('maintenance');
   }
 
   #add(zone) {
@@ -98,6 +278,23 @@ export class MothershipWorld {
 
   getInteractables() {
     return this.interactables;
+  }
+
+  activateStage(beat) {
+    const stageId = STAGE_BY_BEAT[beat];
+    if (!stageId || this.disposed) return false;
+    this.#handoffAirlock(stageId);
+    return this.worldStage.activate(stageId);
+  }
+
+  #handoffAirlock(stageId) {
+    const airlock = this.deployment.handles.airlock;
+    const nextParent = stageId === 'exterior' ? this.exterior.root : this.deployment.root;
+    if (airlock.parent !== nextParent) nextParent.attach(airlock);
+  }
+
+  getActiveStageRoot() {
+    return this.worldStage.getActiveRoot();
   }
 
   dispose() {
@@ -120,22 +317,28 @@ export class MothershipWorld {
         materials.forEach(disposeOwned);
       });
     }
+    this.worldStage.dispose();
     this.resourcePool.dispose();
     this.sceneObjects.forEach((object) => object.removeFromParent());
     this.interactables.length = 0;
   }
 
   setProgress(snapshot) {
+    this.worldStage.applyStory(snapshot);
+  }
+
+  #setTargetEnabled(id, enabled) {
+    const target = this.interactables.find((item) => item.id === id);
+    if (target) target.enabled = enabled;
+  }
+
+  #applyMaintenanceProgress(snapshot) {
     const byId = Object.fromEntries(this.interactables.map((item) => [item.id, item]));
     for (const id of ['cable-a', 'cable-b', 'cable-c']) {
       if (byId[id]) byId[id].enabled = snapshot.beat === 'maintenance' && snapshot.repairStep === 0;
     }
     if (byId.joint) byId.joint.enabled = snapshot.beat === 'maintenance' && snapshot.repairStep === 1;
     if (byId.valve) byId.valve.enabled = snapshot.beat === 'maintenance' && snapshot.repairStep === 2;
-    byId.terminal.enabled = snapshot.beat === 'terminal';
-    byId.sulan.enabled = snapshot.beat === 'black-market';
-    byId.airlock.enabled = snapshot.beat === 'deployment';
-    byId.fracture.enabled = false;
 
     const [red, amber, green] = this.maintenance.handles.lights;
     red.material.emissiveIntensity = snapshot.repairStep < 1 ? 2.5 : 0.08;
@@ -213,8 +416,15 @@ export class MothershipWorld {
     return feedback;
   }
 
-  update(delta) {
+  update(delta, frameContext = {}) {
+    if (!Number.isFinite(delta) || delta < 0) return;
     this.elapsed += delta;
+    this.worldStage.update(delta, { ...frameContext, elapsed: this.elapsed });
+  }
+
+  #updateMaintenance(delta) {
+    this.maintenanceAnimationElapsed += delta;
+    const elapsed = this.maintenanceAnimationElapsed;
     this.maintenanceBlackout = Math.max(0, this.maintenanceBlackout - delta * 0.72);
     this.maintenanceFog = Math.max(0, this.maintenanceFog - delta * 0.34);
     this.shake = Math.max(0, this.shake - delta * 1.8);
@@ -233,28 +443,33 @@ export class MothershipWorld {
       const running = this.powerRestoreTarget > index % 3 ? 1 : 0.08;
       if (!this.reducedMotion) fan.rotation.z += delta * running * (1.2 + index * 0.15);
     });
-    this.deployment.handles.fracture.rotation.z = this.reducedMotion ? 0 : Math.sin(this.elapsed * 2.2) * 0.025;
-    this.deployment.handles.stars.position.x = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.025) * 0.7;
-    if (!this.reducedMotion) this.deployment.handles.serviceTrain.position.z = -202 + (this.elapsed * 2.35) % 66;
+    this.maintenance.root.position.x = this.reducedMotion
+      ? 0
+      : Math.sin(elapsed * 0.7) * 0.003 + Math.sin(elapsed * 31) * this.shake * 0.012;
+    this.maintenance.handles.sparkAnchors.forEach((spark, index) => {
+      spark.material.emissiveIntensity = this.reducedMotion
+        ? 0.8
+        : 0.5 + Math.max(0, Math.sin(elapsed * (7 + index))) * 1.2;
+    });
+  }
+
+  #updateExterior(delta) {
+    this.exteriorAnimationElapsed += delta;
+    const elapsed = this.exteriorAnimationElapsed;
+    this.deployment.handles.fracture.rotation.z = this.reducedMotion ? 0 : Math.sin(elapsed * 2.2) * 0.025;
+    this.deployment.handles.stars.position.x = this.reducedMotion ? 0 : Math.sin(elapsed * 0.025) * 0.7;
+    if (!this.reducedMotion) this.deployment.handles.serviceTrain.position.z = -202 + (elapsed * 2.35) % 66;
     this.deployment.handles.maintenancePods.forEach((pod, index) => {
       if (pod.userData.baseY === undefined) pod.userData.baseY = pod.position.y;
       if (this.reducedMotion) return;
-      pod.position.y = pod.userData.baseY + Math.sin(this.elapsed * (0.42 + index * 0.06) + index) * 0.75;
-      pod.position.x += Math.sin(this.elapsed * 0.31 + index) * delta * 0.18;
-      pod.rotation.y = Math.sin(this.elapsed * 0.24 + index) * 0.32;
+      pod.position.y = pod.userData.baseY + Math.sin(elapsed * (0.42 + index * 0.06) + index) * 0.75;
+      pod.position.x += Math.sin(elapsed * 0.31 + index) * delta * 0.18;
+      pod.rotation.y = Math.sin(elapsed * 0.24 + index) * 0.32;
     });
     this.deployment.handles.navigationLights.forEach((light, index) => {
       light.material.emissiveIntensity = this.reducedMotion
         ? 1.1
-        : 0.72 + Math.max(0, Math.sin(this.elapsed * 3.2 - index * 0.7)) * 1.5;
-    });
-    this.maintenance.root.position.x = this.reducedMotion
-      ? 0
-      : Math.sin(this.elapsed * 0.7) * 0.003 + Math.sin(this.elapsed * 31) * this.shake * 0.012;
-    this.maintenance.handles.sparkAnchors.forEach((spark, index) => {
-      spark.material.emissiveIntensity = this.reducedMotion
-        ? 0.8
-        : 0.5 + Math.max(0, Math.sin(this.elapsed * (7 + index))) * 1.2;
+        : 0.72 + Math.max(0, Math.sin(elapsed * 3.2 - index * 0.7)) * 1.5;
     });
   }
 }

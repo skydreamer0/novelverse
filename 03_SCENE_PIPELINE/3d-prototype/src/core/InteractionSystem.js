@@ -1,8 +1,23 @@
 import * as THREE from 'three';
 
+export function isEffectivelyVisible(object) {
+  let current = object;
+  while (current) {
+    if (current.visible === false) return false;
+    current = current.parent;
+  }
+  return true;
+}
+
+export function isTargetInteractable(target) {
+  return target?.enabled !== false
+    && target?.zone?.active !== false
+    && isEffectivelyVisible(target?.object);
+}
+
 export function rankInteractionTargets(candidates) {
   const valid = candidates.filter((candidate) => (
-    candidate.enabled !== false
+    isTargetInteractable(candidate)
     && Number.isFinite(candidate.distance)
     && candidate.distance <= (candidate.maxDistance ?? 3.2)
   ));
@@ -37,7 +52,7 @@ export class InteractionSystem {
   }
 
   update() {
-    const enabled = this.targets.filter((target) => target.enabled !== false && target.object?.visible !== false);
+    const enabled = this.targets.filter(isTargetInteractable);
     this.raycaster.far = Math.max(
       5,
       ...enabled.map((target) => Number.isFinite(target.maxDistance) ? target.maxDistance : 0),

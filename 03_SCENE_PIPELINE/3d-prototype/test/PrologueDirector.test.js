@@ -6,7 +6,10 @@ import { PrologueDirector } from '../src/core/PrologueDirector.js';
 function setup() {
   const calls = [];
   const state = new PrologueState();
-  const world = { setProgress: (value) => calls.push(['world', value.beat]) };
+  const world = {
+    activateStage: (beat) => calls.push(['stage', beat]),
+    setProgress: (value) => calls.push(['world', value.beat]),
+  };
   const ui = {
     renderState: (value) => calls.push(['ui-state', value.beat]),
     showSubtitle: (text) => calls.push(['subtitle', text]),
@@ -22,6 +25,31 @@ function setup() {
   const revealDirector = { start: (value) => calls.push(['reveal-start', value.repairQuality]) };
   return { calls, state, director: new PrologueDirector({ state, world, ui, controller, audio, revealDirector }) };
 }
+
+test('director activates the chapter stage before syncing every story beat', () => {
+  const { calls, director } = setup();
+  director.completeMaintenance({
+    complete: true,
+    oxygen: 71,
+    legLoad: 29,
+    repairQuality: 78,
+    failureCount: 2,
+    elapsed: 204,
+  });
+  director.handleAction('scan-wristband');
+  director.handleAction('choose-bargain', { choice: 'intel' });
+  director.handleAction('open-airlock');
+  director.handleAction('enter-fracture');
+
+  assert.deepEqual(
+    calls.filter(([type]) => type === 'stage').map(([, beat]) => beat),
+    ['maintenance', 'terminal', 'black-market', 'deployment', 'reveal', 'complete'],
+  );
+  calls.forEach(([type], index) => {
+    if (type !== 'world') return;
+    assert.equal(calls[index - 1][0], 'stage');
+  });
+});
 
 test('completed maintenance persists performance and unlocks the terminal corridor', () => {
   const { calls, director, state } = setup();

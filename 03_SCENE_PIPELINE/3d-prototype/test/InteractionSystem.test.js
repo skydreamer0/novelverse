@@ -1,7 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { InteractionSystem, rankInteractionTargets } from '../src/core/InteractionSystem.js';
+import {
+  InteractionSystem,
+  isTargetInteractable,
+  rankInteractionTargets,
+} from '../src/core/InteractionSystem.js';
+
+test('interaction eligibility follows hidden ancestors and inactive zones', () => {
+  const visibleRoot = new THREE.Group();
+  const object = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  visibleRoot.add(object);
+  const zone = { active: true };
+  const target = { enabled: true, zone, object };
+
+  assert.equal(isTargetInteractable(target), true);
+  visibleRoot.visible = false;
+  assert.equal(isTargetInteractable(target), false);
+  visibleRoot.visible = true;
+  zone.active = false;
+  assert.equal(isTargetInteractable(target), false);
+});
+
+test('interaction eligibility rejects disabled targets and invisible target objects', () => {
+  const object = new THREE.Object3D();
+  const target = { enabled: false, object };
+  assert.equal(isTargetInteractable(target), false);
+
+  target.enabled = true;
+  object.visible = false;
+  assert.equal(isTargetInteractable(target), false);
+});
 
 test('selects the nearest enabled target within reach', () => {
   const selected = rankInteractionTargets([

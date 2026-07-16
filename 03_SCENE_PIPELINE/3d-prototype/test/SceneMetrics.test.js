@@ -184,3 +184,193 @@ test('high-tier world instances static repetition below interim graph ceilings',
   );
   world.dispose();
 });
+
+test('MothershipWorld maps story beats to isolated linear stage roots', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const entries = [
+    ['maintenance', 'maintenance', world.maintenance.root, 'portal-terminal'],
+    ['terminal', 'terminal', world.terminal.root, 'portal-black-market'],
+    ['black-market', 'black-market', world.market.root, 'portal-deployment'],
+    ['deployment', 'deployment', world.deployment.root, 'portal-exterior'],
+    ['reveal', 'exterior', world.exterior.root, null],
+    ['complete', 'exterior', world.exterior.root, null],
+  ];
+  const roots = [
+    world.maintenance.root,
+    world.terminal.root,
+    world.market.root,
+    world.deployment.root,
+    world.exterior.root,
+  ];
+  const portalNames = [
+    'portal-maintenance',
+    'portal-terminal',
+    'portal-black-market',
+    'portal-deployment',
+    'portal-exterior',
+  ];
+  const allWorld = collectSceneMetrics(scene);
+
+  for (const [beat, zoneId, expectedRoot, nextPortalName] of entries) {
+    assert.equal(world.activateStage(beat), true);
+    assert.equal(world.worldStage.activeZone.id, zoneId);
+    assert.equal(world.getActiveStageRoot() === expectedRoot, true);
+    roots.forEach((root) => assert.equal(root.visible, root === expectedRoot));
+    portalNames.forEach((name) => {
+      assert.equal(scene.getObjectByName(name)?.visible, name === nextPortalName, `${beat}: ${name}`);
+    });
+    const active = collectSceneMetrics(world.getActiveStageRoot());
+    assert.ok(active.meshes < allWorld.meshes, `${zoneId} active meshes must stay below all-world graph potential`);
+    assert.ok(active.triangles < allWorld.triangles, `${zoneId} active triangles must stay below all-world graph potential`);
+  }
+
+  world.dispose();
+});
+
+test('inactive maintenance and exterior ambient animation stays frozen', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+  const fan = world.maintenance.handles.fanBlades[0];
+  const train = world.deployment.handles.serviceTrain;
+  const initialFan = fan.rotation.z;
+  const initialTrain = train.position.z;
+
+  world.update(0.25);
+  assert.notEqual(fan.rotation.z, initialFan);
+  assert.equal(train.position.z, initialTrain);
+
+  world.activateStage('reveal');
+  const activeFan = fan.rotation.z;
+  world.update(0.25);
+  assert.equal(fan.rotation.z, activeFan);
+  assert.notEqual(train.position.z, initialTrain);
+  world.dispose();
+});
+
+test('invalid world deltas cannot corrupt active animation clocks', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: false });
+
+  world.update(Number.NaN);
+  world.update(Number.POSITIVE_INFINITY);
+  world.update(-0.1);
+
+  assert.equal(world.elapsed, 0);
+  assert.equal(world.maintenanceAnimationElapsed, 0);
+  world.update(0.1);
+  assert.equal(world.elapsed, 0.1);
+  assert.equal(world.maintenanceAnimationElapsed, 0.1);
+  world.dispose();
+});
+
+test('the airlock threshold follows the active side of the deployment handoff', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const airlock = world.deployment.handles.airlock;
+  world.deployment.root.position.set(3, 1, -2);
+  world.deployment.root.rotation.y = 0.18;
+  world.exterior.root.position.set(-7, 2, 5);
+  world.exterior.root.rotation.y = -0.24;
+  scene.updateMatrixWorld(true);
+  const initialWorldPosition = airlock.getWorldPosition(new THREE.Vector3());
+
+  world.activateStage('deployment');
+  assert.equal(airlock.parent === world.deployment.root, true);
+  world.activateStage('reveal');
+  assert.equal(airlock.parent === world.exterior.root, true);
+  assert.equal(airlock.visible, true);
+  assert.ok(airlock.getWorldPosition(new THREE.Vector3()).distanceTo(initialWorldPosition) < 1e-6);
+  world.activateStage('deployment');
+  assert.equal(airlock.parent === world.deployment.root, true);
+  assert.ok(airlock.getWorldPosition(new THREE.Vector3()).distanceTo(initialWorldPosition) < 1e-6);
+  world.dispose();
+});
+
+test('airlock analytic lights follow active ownership without losing authored visibility', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const airlock = world.deployment.handles.airlock;
+  const visibleLight = new THREE.PointLight(0xffffff, 2);
+  const authoredHiddenLight = new THREE.PointLight(0xffffff, 1);
+  authoredHiddenLight.visible = false;
+  airlock.add(visibleLight, authoredHiddenLight);
+
+  world.activateStage('deployment');
+  assert.equal(visibleLight.visible, true);
+  assert.equal(authoredHiddenLight.visible, false);
+  world.activateStage('reveal');
+  assert.equal(visibleLight.visible, true);
+  assert.equal(authoredHiddenLight.visible, false);
+  world.activateStage('terminal');
+  assert.equal(visibleLight.visible, false);
+  assert.equal(authoredHiddenLight.visible, false);
+  world.activateStage('reveal');
+  assert.equal(visibleLight.visible, true);
+  assert.equal(authoredHiddenLight.visible, false);
+  world.dispose();
+});
+
+test('zone light gating preserves analytic light intensities across activation', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const marketLight = world.market.root.children.find((child) => child.isPointLight);
+  const intensity = marketLight.intensity;
+
+  assert.equal(marketLight.visible, false);
+  assert.equal(marketLight.intensity, intensity);
+  world.activateStage('black-market');
+  assert.equal(marketLight.visible, true);
+  assert.equal(marketLight.intensity, intensity);
+  world.activateStage('terminal');
+  assert.equal(marketLight.visible, false);
+  assert.equal(marketLight.intensity, intensity);
+  world.dispose();
+});
+
+test('only the active stage keeps its renderer-visible analytic lights', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'high', reducedMotion: true });
+  const expectedLights = {
+    maintenance: 1,
+    terminal: 1,
+    'black-market': 7,
+    deployment: 0,
+    reveal: 7,
+  };
+
+  Object.entries(expectedLights).forEach(([beat, expected]) => {
+    world.activateStage(beat);
+    assert.equal(countActiveAnalyticLights(scene), expected, beat);
+  });
+  world.dispose();
+});
+
+test('each interaction target belongs to the stage that owns its object', () => {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x10151a, 0.018);
+  const world = new MothershipWorld(scene, { qualityTier: 'low', reducedMotion: true });
+  const expected = {
+    'cable-a': 'maintenance',
+    'cable-b': 'maintenance',
+    'cable-c': 'maintenance',
+    joint: 'maintenance',
+    valve: 'maintenance',
+    terminal: 'terminal',
+    sulan: 'black-market',
+    airlock: 'deployment',
+    fracture: 'exterior',
+  };
+
+  world.getInteractables().forEach((target) => {
+    assert.equal(target.zone?.id, expected[target.id], target.id);
+  });
+  world.dispose();
+});

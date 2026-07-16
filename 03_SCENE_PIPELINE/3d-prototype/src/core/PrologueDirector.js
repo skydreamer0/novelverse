@@ -72,6 +72,7 @@ export class PrologueDirector {
   }
 
   #sync(snapshot) {
+    this.world.activateStage(snapshot.beat);
     this.world.setProgress(snapshot);
     this.ui.renderState?.(snapshot);
     this.controller.setLegLoad(snapshot.legLoad);

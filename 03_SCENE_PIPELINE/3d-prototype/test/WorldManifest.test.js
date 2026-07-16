@@ -95,6 +95,7 @@ test('reduced motion freezes ambient travel and reveal pulses', () => {
   world.applyReveal({ ...reveal, elapsed: 1 });
   assert.equal(world.deployment.handles.warningLights[0].material.emissiveIntensity, warningIntensity);
 
+  world.activateStage('reveal');
   world.setReducedMotion(false);
   world.update(0.1);
   assert.notEqual(world.deployment.handles.serviceTrain.position.z, trainZ);

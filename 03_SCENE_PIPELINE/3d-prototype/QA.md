@@ -47,6 +47,22 @@ Exterior reveal scenes:
 
 The presets advance through normal chapter actions and the real reveal timeline. They do not add reader-facing story events.
 
+## Interim active-stage graph metrics
+
+Task 3 measured the live high-quality world with reduced motion enabled by calling `collectSceneMetrics(world.getActiveStageRoot())` after each stage activation. These are graph-potential diagnostics, not final renderer draw-call or Task 12 acceptance budgets.
+
+| Active stage | Meshes | Instanced | Points | Analytic lights | Transparent | Unique geometry | Unique material | Triangles | Next portal proxy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| maintenance | 65 | 3 | 0 | 0 | 8 | 59 | 29 | 4,352 | portal-terminal |
+| terminal | 56 | 3 | 0 | 0 | 0 | 55 | 12 | 6,754 | portal-black-market |
+| black-market | 7 | 4 | 0 | 7 | 1 | 6 | 5 | 4,408 | portal-deployment |
+| deployment | 31 | 6 | 0 | 0 | 4 | 18 | 22 | 4,356 | portal-exterior |
+| exterior | 138 | 11 | 2 | 6 | 12 | 72 | 113 | 13,436 | none |
+
+The unchanged all-world high-tier reference is 275 meshes, 24 instanced meshes, 2 point clouds, 17 lights, 21 transparent objects, 192 unique geometries, 147 unique materials, and 32,854 triangles. The deployment and exterior measurements each include the same single airlock threshold after its world-transform-preserving stage handoff; it is never duplicated in the all-world graph. Hidden stage roots and their analytic lights are excluded from the active-root table; the visible line-based portal proxy is also outside the mesh-triangle counter. Whole-scene renderer-visible analytic-light counts are maintenance 1, terminal 1, black-market 7, deployment 0, and exterior 7; Task 4 will consolidate the two over-budget rigs.
+
+`MothershipWorld.getActiveStageRoot()` is now the canonical root for active-stage diagnostics. The existing `?metrics=1` development sampler remains a conservative all-world graph diagnostic because its bounded cache does not yet accept a dynamic root provider; Task 12 must switch it atomically at stage handoff before treating it as an active renderer budget.
+
 ## Browser evidence
 
 ### Start and controls

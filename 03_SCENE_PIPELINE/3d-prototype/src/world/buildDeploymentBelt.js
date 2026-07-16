@@ -124,7 +124,6 @@ export function buildDeploymentBelt(materials, pool, { qualityTier = 'high', red
   root.add(control);
 
   const exterior = buildExteriorScaleLayers(materials, pool, { qualityTier });
-  root.add(exterior.root);
 
   const fracture = buildFractureWound({ qualityTier, reducedMotion });
   fracture.root.position.set(0, 11.5, -210);
@@ -133,6 +132,7 @@ export function buildDeploymentBelt(materials, pool, { qualityTier = 'high', red
 
   return {
     root,
+    exteriorRoot: exterior.root,
     interactables: [
       { id: 'airlock', object: control, action: 'open-airlock', label: '開啟氣閘', maxDistance: 3.5, priority: 3, enabled: false },
       { id: 'fracture', object: fracture.root, action: 'enter-fracture', label: '進入裂隙', maxDistance: 7.5, priority: 4, enabled: false },
