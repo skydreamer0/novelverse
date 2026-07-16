@@ -100,13 +100,20 @@ const interaction = new InteractionSystem(camera, {
 interaction.setTargets(world.getInteractables());
 
 const instructions = document.getElementById('instructions');
-function syncAudioPause() {
-  const controlsAvailable = document.pointerLockElement === renderer.domElement || fallbackActive;
-  void audio.setPaused(shouldPauseAudio({
-    hasStarted,
+function getPauseContext() {
+  return {
     hidden: document.hidden,
     modalOpen: ui.isModalOpen() || ui.isEnding(),
-    controlsAvailable,
+    controlsAvailable: document.pointerLockElement === renderer.domElement || fallbackActive,
+  };
+}
+
+function syncAudioPause() {
+  const pauseContext = getPauseContext();
+  maintenanceRuntime.syncPauseState(pauseContext);
+  void audio.setPaused(shouldPauseAudio({
+    hasStarted,
+    ...pauseContext,
   }));
 }
 
@@ -153,13 +160,9 @@ function animate() {
   if (tornDown) return;
   animationFrame = requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
-  const controlsAvailable = document.pointerLockElement === renderer.domElement || fallbackActive;
-  const modalOpen = ui.isModalOpen() || ui.isEnding();
-  maintenanceRuntime.update(delta, {
-    hidden: document.hidden,
-    modalOpen,
-    controlsAvailable,
-  });
+  const pauseContext = getPauseContext();
+  const { controlsAvailable, modalOpen } = pauseContext;
+  maintenanceRuntime.update(delta, pauseContext);
   if (revealDirector.active) {
     const revealAdvancing = shouldTickReveal({
       active: revealDirector.active,
@@ -217,6 +220,7 @@ function teardown() {
   if (tornDown) return;
   tornDown = true;
   cancelAnimationFrame(animationFrame);
+  document.removeEventListener('visibilitychange', syncAudioPause);
   interaction.dispose();
   controller.dispose();
   maintenanceInput.dispose();

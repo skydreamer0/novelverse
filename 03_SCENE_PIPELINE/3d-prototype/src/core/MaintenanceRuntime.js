@@ -90,22 +90,29 @@ export class MaintenanceRuntime {
     return signal;
   }
 
-  update(delta, context) {
-    if (!Number.isFinite(delta) || delta <= 0 || delta > 0.12) {
-      return this.challenge.snapshot();
-    }
-    const frameContext = context ?? {};
-    const focusPaused = this.active && isFocusPause(frameContext);
+  syncPauseState(context = {}) {
+    const focusPaused = this.active && isFocusPause(context);
     if (focusPaused) {
       if (!this.focusPaused) {
         this.focusPaused = true;
         this.awaitingFreshToolInput = this.suspendsMovement();
         this.input.releaseTransient?.();
+        this.#setPosture('standing');
       }
-      this.#setPosture('standing');
-      return this.challenge.snapshot();
+      return true;
     }
     this.focusPaused = false;
+    return false;
+  }
+
+  update(delta, context) {
+    if (!Number.isFinite(delta) || delta <= 0 || delta > 0.12) {
+      return this.challenge.snapshot();
+    }
+    const frameContext = context ?? {};
+    if (this.syncPauseState(frameContext)) {
+      return this.challenge.snapshot();
+    }
     if (!shouldTickMaintenance({ active: this.active, delta, ...frameContext })) {
       return this.challenge.snapshot();
     }

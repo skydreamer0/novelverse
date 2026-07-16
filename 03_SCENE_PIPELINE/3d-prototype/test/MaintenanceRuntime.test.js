@@ -46,8 +46,8 @@ function fakeInputTarget() {
   return {
     addEventListener(type, listener) { listeners.set(type, listener); },
     removeEventListener(type) { listeners.delete(type); },
-    dispatch(type, code) {
-      listeners.get(type)?.({ code, preventDefault() {} });
+    dispatch(type, code, options = {}) {
+      listeners.get(type)?.({ code, preventDefault() {}, ...options });
     },
   };
 }
@@ -173,7 +173,7 @@ test('invalid delta alone never enters focus pause or clears held maintenance in
   input.dispose();
 });
 
-test('weld pause clears a missed Space release once and requires a fresh press', () => {
+test('synchronous hidden lifecycle clears held weld input without waiting for an animation frame', () => {
   const { calls, challenge, input, releaseCount, runtime, target } = setupWithRealInput();
   runtime.start();
   runtime.handleAction('probe-cable', { cableId: 'cable-c' });
@@ -183,17 +183,20 @@ test('weld pause clears a missed Space release once and requires a fresh press',
   const beforePause = challenge.weldProgress;
   assert.ok(beforePause > 0);
 
-  runtime.update(0.1, { ...ACTIVE_FRAME, hidden: true });
-  runtime.update(0.1, { ...ACTIVE_FRAME, hidden: true });
+  assert.equal(runtime.syncPauseState({ ...ACTIVE_FRAME, hidden: true }), true);
+  assert.equal(runtime.syncPauseState({ ...ACTIVE_FRAME, hidden: true }), true);
   assert.equal(releaseCount(), 1);
   assert.equal(input.active, true);
   assert.equal(challenge.phase, MAINTENANCE_PHASES.WELD);
   assert.equal(input.snapshot().engaged, false);
 
+  assert.equal(runtime.syncPauseState(ACTIVE_FRAME), false);
+  target.dispatch('keydown', 'Space', { repeat: true });
   runtime.update(0.1, ACTIVE_FRAME);
   assert.equal(challenge.weldProgress, beforePause);
   assert.deepEqual(calls.at(-1), ['posture', 'standing']);
 
+  target.dispatch('keyup', 'Space');
   target.dispatch('keydown', 'Space');
   runtime.update(0.1, ACTIVE_FRAME);
   assert.ok(challenge.weldProgress > beforePause);
@@ -201,7 +204,7 @@ test('weld pause clears a missed Space release once and requires a fresh press',
   input.dispose();
 });
 
-test('valve pause clears missed pull and Shift holds before accepting fresh controls', () => {
+test('synchronous modal lifecycle clears missed valve pull and Shift without a paused frame', () => {
   const { calls, challenge, input, runtime, target } = setupWithRealInput();
   runtime.start();
   runtime.prepareQaPhase(MAINTENANCE_PHASES.VALVE);
@@ -212,9 +215,11 @@ test('valve pause clears missed pull and Shift holds before accepting fresh cont
   const beforePause = challenge.valveProgress;
   assert.ok(beforePause > 0);
 
-  runtime.update(0.1, { ...ACTIVE_FRAME, modalOpen: true });
+  assert.equal(runtime.syncPauseState({ ...ACTIVE_FRAME, modalOpen: true }), true);
+  assert.equal(runtime.syncPauseState({ ...ACTIVE_FRAME, modalOpen: true }), true);
   assert.equal(input.snapshot().pulling, false);
   assert.equal(input.snapshot().braced, false);
+  assert.equal(runtime.syncPauseState(ACTIVE_FRAME), false);
   runtime.update(0.1, ACTIVE_FRAME);
   assert.equal(challenge.valveProgress, beforePause);
   assert.deepEqual(calls.at(-1), ['posture', 'standing']);
