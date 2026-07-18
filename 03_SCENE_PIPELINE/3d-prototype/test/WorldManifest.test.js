@@ -182,6 +182,98 @@ test('maintenance foreground proxies attach to the camera and expose only the ac
   pool.dispose();
 });
 
+function projectedPixelBounds(object, camera, width, height) {
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+  object.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3().setFromObject(object);
+  const points = [];
+  for (const x of [bounds.min.x, bounds.max.x]) {
+    for (const y of [bounds.min.y, bounds.max.y]) {
+      for (const z of [bounds.min.z, bounds.max.z]) points.push(new THREE.Vector3(x, y, z).project(camera));
+    }
+  }
+  const screenX = points.map(({ x }) => (x + 1) * width * 0.5);
+  const screenY = points.map(({ y }) => (1 - y) * height * 0.5);
+  return {
+    minX: Math.min(...screenX),
+    maxX: Math.max(...screenX),
+    minY: Math.min(...screenY),
+    maxY: Math.max(...screenY),
+    width: Math.max(...screenX) - Math.min(...screenX),
+    height: Math.max(...screenY) - Math.min(...screenY),
+  };
+}
+
+test('maintenance foreground uses restrained functional glow over readable work-worn hardware', () => {
+  const pool = new SceneResourcePool();
+  const materials = createMaterials(pool);
+  const bay = buildMaintenanceBay(materials, pool);
+  const locate = bay.foreground.proxies.locate;
+  const wristband = locate.getObjectByName('worn-wristband');
+  const glow = locate.getObjectByName('wristband-functional-glow');
+  const weld = bay.foreground.proxies.weld;
+  const glove = weld.getObjectByName('weld-glove');
+  const tool = weld.getObjectByName('procedural-welding-tool');
+  const nozzle = weld.getObjectByName('welding-tool-nozzle');
+  const valve = bay.foreground.proxies.valve;
+  const brace = valve.getObjectByName('procedural-prosthetic-brace');
+
+  assert.ok(wristband && glow, 'locate phase needs a dark wristband with a separate functional glow');
+  assert.notEqual(wristband.material, materials.terminal, 'cyan terminal material cannot cover the wristband body');
+  assert.equal(glow.material, materials.terminal);
+  wristband.updateWorldMatrix(true, true);
+  glow.updateWorldMatrix(true, true);
+  const wristbandSize = new THREE.Box3().setFromObject(wristband).getSize(new THREE.Vector3());
+  const glowSize = new THREE.Box3().setFromObject(glow).getSize(new THREE.Vector3());
+  assert.ok(glowSize.x * glowSize.y < wristbandSize.x * wristbandSize.y * 0.28, 'cyan must remain a narrow functional surface');
+  assert.ok(glove && tool && nozzle, 'weld phase needs a readable hand, tool body, and nozzle');
+  assert.ok(brace, 'valve phase needs a readable prosthetic brace');
+  assert.ok(tool.position.y < nozzle.position.y, 'welding tool silhouette must point upward toward the joint');
+  pool.dispose();
+});
+
+test('maintenance hand tools stay in the world-visible safe area on desktop and portrait', () => {
+  const pool = new SceneResourcePool();
+  const bay = buildMaintenanceBay(createMaterials(pool), pool);
+  const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 800);
+  camera.add(bay.foreground.root);
+  bay.foreground.setStageActive(true);
+
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    const aspect = viewport.width / viewport.height;
+    assert.equal(bay.foreground.setViewAspect(aspect), true);
+
+    bay.foreground.setPhase('locate');
+    const forearmBounds = projectedPixelBounds(
+      bay.foreground.proxies.locate.getObjectByName('procedural-forearm'), camera, viewport.width, viewport.height,
+    );
+    const wristBounds = projectedPixelBounds(
+      bay.foreground.proxies.locate.getObjectByName('worn-wristband'), camera, viewport.width, viewport.height,
+    );
+    assert.ok(forearmBounds.width >= wristBounds.width * 1.35, `${viewport.width}: forearm must read as an extending limb`);
+    assert.ok(wristBounds.minX < viewport.width && wristBounds.maxX > 0, `${viewport.width}: wristband must remain in frame`);
+
+    bay.foreground.setPhase('weld');
+    for (const name of ['weld-glove', 'procedural-welding-tool', 'welding-tool-nozzle']) {
+      const bounds = projectedPixelBounds(bay.foreground.proxies.weld.getObjectByName(name), camera, viewport.width, viewport.height);
+      assert.ok(bounds.minX >= 0 && bounds.maxX <= viewport.width, `${viewport.width}: ${name} must stay horizontally visible`);
+      assert.ok(bounds.minY >= 0 && bounds.maxY <= viewport.height * 0.58, `${viewport.width}: ${name} must remain above the HUD`);
+      assert.ok(bounds.width >= 8 && bounds.height >= 8, `${viewport.width}: ${name} must remain legible`);
+    }
+
+    bay.foreground.setPhase('valve');
+    const braceBounds = projectedPixelBounds(
+      bay.foreground.proxies.valve.getObjectByName('procedural-prosthetic-brace'), camera, viewport.width, viewport.height,
+    );
+    assert.ok(braceBounds.minX >= viewport.width * 0.57, `${viewport.width}: brace must leave the central valve sightline open`);
+    assert.ok(braceBounds.maxX <= viewport.width, `${viewport.width}: brace must stay in frame`);
+    assert.ok(braceBounds.minY >= viewport.height * 0.28 && braceBounds.maxY <= viewport.height * 0.72, `${viewport.width}: brace must read below the valve`);
+  }
+  pool.dispose();
+});
+
 test('world owns foreground attachment without taking ownership of an existing camera', () => {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x10151a, 0.018);

@@ -66,7 +66,7 @@ function createForegroundProxy(materials, pool) {
   const makeForearm = (parent, position, rotation) => {
     const sleeve = new THREE.Mesh(cylinder, materials.hullDark);
     sleeve.name = 'procedural-forearm';
-    sleeve.scale.set(0.12, 0.38, 0.12);
+    sleeve.scale.set(0.11, 0.56, 0.11);
     sleeve.position.set(...position);
     sleeve.rotation.set(...rotation);
     parent.add(sleeve);
@@ -75,35 +75,44 @@ function createForegroundProxy(materials, pool) {
 
   const locate = new THREE.Group();
   locate.name = 'locate-probe-proxy';
-  makeForearm(locate, [-0.47, -0.34, -0.85], [0.28, 0, 0.88]);
-  const wristband = box(pool, materials.terminal, 'worn-wristband', [0.2, 0.11, 0.15], [-0.27, -0.18, -0.8]);
-  wristband.rotation.z = -0.88;
-  locate.add(wristband);
+  makeForearm(locate, [-0.42, -0.25, -0.94], [0.18, 0, -0.9]);
+  const wristband = box(pool, materials.hullDark, 'worn-wristband', [0.2, 0.11, 0.15], [-0.17, -0.055, -0.88]);
+  wristband.rotation.z = -0.9;
+  const wristbandGlow = box(
+    pool,
+    materials.terminal,
+    'wristband-functional-glow',
+    [0.055, 0.025, 0.012],
+    [-0.14, -0.025, -0.795],
+  );
+  wristbandGlow.rotation.z = -0.9;
+  wristbandGlow.renderOrder = 51;
+  locate.add(wristband, wristbandGlow);
 
   const weld = new THREE.Group();
   weld.name = 'weld-tool-proxy';
-  makeForearm(weld, [0.48, -0.38, -0.82], [0.12, 0.1, -0.76]);
+  makeForearm(weld, [0.43, -0.2, -0.98], [0.12, 0.08, 0.9]);
+  const glove = box(pool, materials.hullDark, 'weld-glove', [0.18, 0.14, 0.13], [0.19, 0.035, -0.91]);
+  glove.rotation.z = 0.72;
   const tool = new THREE.Mesh(toolCylinder, materials.rust);
   tool.name = 'procedural-welding-tool';
-  tool.scale.set(0.09, 0.34, 0.09);
-  tool.rotation.x = Math.PI / 2;
-  tool.rotation.z = -0.35;
-  tool.position.set(0.34, -0.16, -0.78);
+  tool.scale.set(0.07, 0.38, 0.075);
+  tool.rotation.z = 0.62;
+  tool.position.set(0.13, 0.09, -0.98);
   const nozzle = new THREE.Mesh(toolCylinder, materials.pipeCold);
   nozzle.name = 'welding-tool-nozzle';
-  nozzle.scale.set(0.035, 0.18, 0.035);
-  nozzle.rotation.x = Math.PI / 2;
-  nozzle.rotation.z = -0.35;
-  nozzle.position.set(0.25, -0.11, -1.02);
-  weld.add(tool, nozzle);
+  nozzle.scale.set(0.028, 0.3, 0.028);
+  nozzle.rotation.z = 0.62;
+  nozzle.position.set(-0.04, 0.34, -1.0);
+  weld.add(glove, tool, nozzle);
 
   const valve = new THREE.Group();
   valve.name = 'valve-brace-proxy';
-  makeForearm(valve, [0.5, -0.4, -0.96], [0.2, 0, -0.72]);
-  const brace = box(pool, materials.pipeCold, 'procedural-prosthetic-brace', [0.13, 0.48, 0.09], [0.56, -0.3, -1.05]);
-  brace.rotation.z = 0.7;
-  const braceBand = box(pool, materials.rust, 'prosthetic-brace-band', [0.22, 0.1, 0.13], [0.36, -0.16, -0.98]);
-  braceBand.rotation.z = 0.7;
+  makeForearm(valve, [0.48, -0.22, -1.02], [0.16, 0, 0.72]);
+  const brace = box(pool, materials.pipeCold, 'procedural-prosthetic-brace', [0.13, 0.48, 0.09], [0.5, 0.02, -1.05]);
+  brace.rotation.z = 0.64;
+  const braceBand = box(pool, materials.rust, 'prosthetic-brace-band', [0.22, 0.1, 0.13], [0.35, -0.13, -0.98]);
+  braceBand.rotation.z = 0.64;
   valve.add(brace, braceBand);
 
   for (const proxy of [locate, weld, valve]) {
@@ -151,6 +160,17 @@ function createForegroundProxy(materials, pool) {
     setPhase(nextPhase) {
       phase = VALID_PROXY_PHASES.has(nextPhase) ? nextPhase : 'complete';
       syncVisibility();
+    },
+    setViewAspect(aspect) {
+      if (!Number.isFinite(aspect) || aspect <= 0) return false;
+      if (aspect < 0.7) {
+        // Camera-local tools need anisotropic framing on portrait screens:
+        // uniform scaling leaves their horizontal projection unchanged.
+        root.scale.set(aspect / (16 / 9), 0.72, 1);
+      } else {
+        root.scale.set(1, 1, 1);
+      }
+      return true;
     },
     setFeedback(feedback = {}) {
       toolRecoil = Math.max(toolRecoil, Number.isFinite(feedback.toolRecoil) ? feedback.toolRecoil : 0);

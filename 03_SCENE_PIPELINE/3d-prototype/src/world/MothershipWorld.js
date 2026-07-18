@@ -440,9 +440,7 @@ export class MothershipWorld {
   }
 
   setPlayerViewAspect(aspect) {
-    if (!Number.isFinite(aspect) || aspect <= 0) return false;
-    this.maintenance.foreground.root.scale.setScalar(aspect < 0.7 ? 0.7 : 1);
-    return true;
+    return this.maintenance.foreground.setViewAspect(aspect);
   }
 
   activateStage(beat) {
