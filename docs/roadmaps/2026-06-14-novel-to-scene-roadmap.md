@@ -1,7 +1,8 @@
 # Novel-to-Scene Roadmap
 
 > **Date:** 2026-06-14
-> **Status:** Draft
+> **Last updated:** 2026-11-27
+> **Status:** Active
 > **Scope:** Root-level roadmap for building the Novel-to-Scene pipeline. `novel/` remains the mutable reference source; roadmap, specs, schemas, and generated pipeline artifacts live at root.
 
 ---
@@ -21,6 +22,14 @@ novel chapter text
 ```
 
 The system must stay loyal to the novel. It should help AI run smoothly by using staged extraction, schema validation, source hashes, and reader-safe projections instead of one large freeform generation prompt.
+
+### 1.1 Implementation Status (2026-11-27)
+
+- Phase 0 deliverables are present.
+- The Phase 1 design and implementation plan exist, but the Chapter Scene Card schema, sample card, validation report, and validator are not implemented yet.
+- The 2D scene prototype and first-person 3D prologue prototype exist independently of the extraction-first pipeline.
+- Only `03_SCENE_PIPELINE/schemas/html-scene-brief.schema.json` contains a schema; seven zero-byte duplicate files are not valid schemas.
+- The current HTML Scene Brief schema defines optional `requires`/`effects`, but not DOM regions or reader-safe visibility; it also does not require interaction fields on every choice.
 
 ## 2. Current Consensus
 
@@ -74,7 +83,7 @@ docs/
 - A new AI agent knows generated pipeline artifacts belong under `03_SCENE_PIPELINE/`.
 - The spec clearly bans direct HTML generation before Scene Card validation.
 
-**Status:** mostly done.
+**Status:** complete.
 
 ## 5. Phase 1 - Chapter 1 Scene Card MVP
 
@@ -108,6 +117,8 @@ source manifest
 - `sourceHash` is present.
 - No `04_ARCHIVE` evidence is used.
 - Reader-safe fields contain no author notes, AI process language, or future spoilers.
+
+**Status:** planned; see the [Phase 1 implementation plan](../superpowers/plans/2026-06-14-novel-to-scene-phase-1.md). The deliverables above are not present yet.
 
 ## 6. Phase 2 - Chapter 1-5 Batch
 
@@ -177,6 +188,8 @@ source manifest
 - Interactions include `requires` and `effects`.
 - Reader-safe policy is explicit.
 
+**Status:** partial. `html-scene-brief.schema.json` exists and encodes optional `requires`/`effects`, but it does not yet encode DOM regions or reader-safe visibility rules, and the interaction fields are not required on every choice.
+
 ## 10. Phase 6 - First Playable Prototype
 
 **Goal:** Build a small static HTML prototype for one scene.
@@ -193,6 +206,8 @@ source manifest
 - It shows only chapter 1-safe content.
 - It uses the HTML Scene Brief as source, not the raw chapter directly.
 - It has at least one meaningful interaction tied to an `interactionSeed`.
+
+**Status:** partial. The 2D and first-person 3D prototypes exist, but they use hand-authored scene JSON or procedural prototype modules rather than a completed Scene Card-to-Brief pipeline. The 2D demo also retains internal demo/future-scene copy and does not yet satisfy the reader-safe acceptance criterion.
 
 ## 11. Phase 7 - Regeneration And Staleness
 
@@ -226,18 +241,12 @@ source manifest
 
 ## 13. Immediate Next Step
 
-Create an implementation plan for Phase 1:
+Execute the existing [Phase 1 implementation plan](../superpowers/plans/2026-06-14-novel-to-scene-phase-1.md):
 
-```text
-docs/superpowers/plans/2026-06-14-novel-to-scene-phase-1.md
-```
-
-That plan should break Phase 1 into small commits:
-
-1. Create schema.
-2. Add schema validation helper.
-3. Manually seed chapter 1 Scene Card.
-4. Add validation report.
-5. Add stale hash check.
+1. Create the Chapter Scene Card schema.
+2. Add a schema validation helper.
+3. Manually seed the chapter 1 Scene Card.
+4. Add a validation report.
+5. Add a stale hash check.
 
 Do not start Phase 2 until Phase 1 has a valid card and report.

@@ -16,17 +16,20 @@ novelverse/
 ├── AGENTS.md               # 根目錄 AI 代理守則（工作區邊界與規則）
 ├── .gitignore              # Git 忽略配置
 ├── .gitmodules             # Git 子模組元數據
-├── docs/                   # 根目錄級別的管線設計與路線文件
+├── docs/                   # 根目錄級別的管線設計、路線與實作文件
 │   ├── roadmaps/           # 管線發展路線圖與進度紀錄
-│   └── superpowers/        # 設計規格與執行計劃
+│   ├── superpowers/        # 提取管線設計規格與 Phase 1 執行計劃
+│   └── plans/              # 第一章 3D 原型設計與實作計劃
 └── 03_SCENE_PIPELINE/      # 場景管線與互動原型
-    ├── schemas/            # 用於格式驗證的 JSON Schemas
+    ├── schemas/            # JSON Schemas；目前僅 html-scene-brief.schema.json 有內容
     ├── prototypes/         # 2D 視覺小說 / 文字冒險互動原型引擎 (Vite + CSS + JS)
-    └── 3d-prototype/       # 3D 第三人稱冒險原型展示 (Vite + Three.js)
+    └── 3d-prototype/       # 3D 第一人稱冒險原型展示 (Vite + Three.js)
 ```
 
 > [!NOTE]
 > `novel/` 為 Git 子模組，連結至小說專案倉庫，包含小說章節正文、閱讀器應用程式及設定資料庫 (Canon)。
+>
+> `03_SCENE_PIPELINE/schemas/` 另有七個 0 bytes 的同名副本，不是可用的 Schema；格式驗證應以 `html-scene-brief.schema.json` 為準。
 
 ---
 
@@ -65,8 +68,8 @@ npm install
 npm run dev
 ```
 
-#### 🔹 3D 第三人稱冒險原型 (`3d-prototype`)
-基於 [Three.js](https://threejs.org/) 構建的 3D 虛擬場景，包含玩家移動、相機跟隨與簡易場景互動。
+#### 🔹 3D 第一人稱冒險原型 (`3d-prototype`)
+基於 [Three.js](https://threejs.org/) 構建的 3D 虛擬場景，包含第一人稱移動、視角控制與場景互動。
 ```bash
 # 進入 3D 原型目錄
 cd 03_SCENE_PIPELINE/3d-prototype
@@ -84,7 +87,9 @@ npm run dev
 
 ## 🔄 小說轉場景管線流程 (Novel-to-Scene)
 
-管線的核心哲學是**嚴格忠於小說原著**，不採用發散的單一 AI 提示詞直接生成，而是依序通過以下確定性階段：
+**目前進度：** 2D 原型可載入場景 JSON，3D 原型已建立第一章第一人稱垂直切片；完整的 Evidence Pass、Chapter Scene Card Schema 與驗證管線尚未實作。
+
+管線的核心哲學是**嚴格忠於小說原著**，不採用發散的單一 AI 提示詞直接生成。以下為目標流程，各階段將依序透過確定性步驟完成：
 
 ```text
 小說章節正文 ──> 證據提取 ──> 場景卡 (JSON) ──> 視覺簡報 ──> HTML 場景簡報 ──> 可遊玩場景
