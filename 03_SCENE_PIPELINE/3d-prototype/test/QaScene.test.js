@@ -16,8 +16,10 @@ test('QA presets preserve chapter order and never invent story events', () => {
 test('QA presets expose every exterior reveal phase through the real timeline', () => {
   const expected = {
     'reveal-sealed': ['sealed', 0],
+    'reveal-inner-lock': ['sealed', 0.55],
     'reveal-pressure': ['depressurizing', 2.5],
     'reveal-slit': ['slit', 5.8],
+    'reveal-assembly': ['hull-reveal', 9.5],
     'reveal-hull': ['hull-reveal', 9.5],
     'reveal-d9': ['power-echo', 14.5],
     'reveal-fracture': ['fracture-active', 21.5],
@@ -27,6 +29,26 @@ test('QA presets expose every exterior reveal phase through the real timeline', 
     assert.equal(preset.revealPhase, phase);
     assert.equal(preset.revealElapsed, elapsed);
     assert.equal(preset.events.at(-1).action, 'open-airlock');
+  }
+});
+
+test('airlock hero QA views use authored chapter state, yaw, and safe framing', () => {
+  assert.deepEqual(qaScenePreset('reveal-inner-lock').position, [1.2, 1.65, -137.8]);
+  assert.equal(qaScenePreset('reveal-inner-lock').yaw, 0.25);
+  assert.equal(qaScenePreset('reveal-inner-lock').pitch, 0.15);
+  assert.deepEqual(qaScenePreset('reveal-pressure').position, [-0.7, 1.65, -143.4]);
+  assert.equal(qaScenePreset('reveal-pressure').yaw, -0.18);
+  assert.equal(qaScenePreset('reveal-pressure').pitch, 0.17);
+  assert.deepEqual(qaScenePreset('reveal-slit').position, [-0.7, 1.65, -143.4]);
+  assert.equal(qaScenePreset('reveal-slit').yaw, -0.16);
+  assert.equal(qaScenePreset('reveal-slit').pitch, 0.04);
+  assert.deepEqual(qaScenePreset('reveal-assembly').position, [-0.6, 1.65, -145]);
+  assert.equal(qaScenePreset('reveal-assembly').yaw, -0.38);
+  assert.equal(qaScenePreset('reveal-assembly').pitch, -0.03);
+  for (const name of ['reveal-inner-lock', 'reveal-pressure', 'reveal-slit', 'reveal-assembly']) {
+    assert.deepEqual(qaScenePreset(name).events.map(({ action }) => action), [
+      'complete-maintenance', 'scan-wristband', 'choose-bargain', 'open-airlock',
+    ]);
   }
 });
 

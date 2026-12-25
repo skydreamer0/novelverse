@@ -57,13 +57,16 @@ export class ScaleRevealDirector {
 
   snapshot() {
     const phase = this.#phase();
+    // innerSeal: 0 = inner door open, 1 = closed and mechanically locked.
+    const innerSeal = smooth(progress(this.elapsed, 0, TIMELINE.depressurizing));
     const pressureUp = smooth(progress(this.elapsed, TIMELINE.depressurizing, TIMELINE.slit - 1));
     const pressureDown = 1 - smooth(progress(this.elapsed, TIMELINE.slit - 1, TIMELINE.hull));
+    const pressureMix = clamp01(pressureUp * pressureDown);
     const slitProgress = smooth(progress(this.elapsed, TIMELINE.slit, TIMELINE.hull));
     const hullProgress = smooth(progress(this.elapsed, TIMELINE.hull, TIMELINE.power));
     const powerProgress = smooth(progress(this.elapsed, TIMELINE.power, TIMELINE.fracture));
     const fractureProgress = smooth(progress(this.elapsed, TIMELINE.fracture, TIMELINE.fracture + 4));
-    const doorOpen = phase === REVEAL_PHASES.SLIT
+    const outerDoorOpen = phase === REVEAL_PHASES.SLIT
       ? slitProgress * 0.12
       : phase === REVEAL_PHASES.HULL_REVEAL
         ? 0.12 + hullProgress * 0.88
@@ -73,8 +76,13 @@ export class ScaleRevealDirector {
       active: this.active,
       phase,
       elapsed: this.elapsed,
-      doorOpen: clamp01(doorOpen),
-      pressureFog: clamp01(pressureUp * pressureDown),
+      innerSeal: clamp01(innerSeal),
+      pressureMix,
+      outerDoorOpen: clamp01(outerDoorOpen),
+      assemblyExposure: hullProgress,
+      // Compatibility aliases remain snapshot-derived, never separate clocks.
+      doorOpen: clamp01(outerDoorOpen),
+      pressureFog: pressureMix,
       vacuumMix: smooth(progress(this.elapsed, TIMELINE.depressurizing, TIMELINE.hull)),
       hullExposure: hullProgress,
       d9PowerProgress: powerProgress,
@@ -83,7 +91,7 @@ export class ScaleRevealDirector {
       spotlightBend: smooth(progress(this.elapsed, TIMELINE.power + 1.2, TIMELINE.fracture + 1)),
       fractureIntensity: fractureProgress,
       fractureActive: phase === REVEAL_PHASES.FRACTURE_ACTIVE,
-      traversalOpen: phase === REVEAL_PHASES.FRACTURE_ACTIVE && doorOpen >= 1,
+      traversalOpen: phase === REVEAL_PHASES.FRACTURE_ACTIVE && outerDoorOpen >= 1,
     });
   }
 

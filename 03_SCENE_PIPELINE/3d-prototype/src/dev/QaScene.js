@@ -11,10 +11,14 @@ const audit = [...repair, { action: 'scan-wristband' }];
 const accepted = [...audit, { action: 'choose-bargain', payload: { choice: 'intel' } }];
 const revealed = [...accepted, { action: 'open-airlock' }];
 
-const revealPreset = (revealPhase, revealElapsed, { position = [0, 1.65, -138], pitch = -0.04 } = {}) => ({
+const revealPreset = (revealPhase, revealElapsed, {
+  position = [0, 1.65, -138],
+  yaw = 0,
+  pitch = -0.04,
+} = {}) => ({
   events: revealed,
   position,
-  yaw: 0,
+  yaw,
   pitch,
   overlay: null,
   revealPhase,
@@ -34,8 +38,10 @@ const PRESETS = Object.freeze({
   deployment: { events: accepted, position: [0, 1.65, -136], yaw: -0.45, overlay: null },
   reveal: revealPreset('fracture-active', 21.5, { position: [0, 1.65, -166], pitch: -0.12 }),
   'reveal-sealed': revealPreset('sealed', 0),
-  'reveal-pressure': revealPreset('depressurizing', 2.5),
-  'reveal-slit': revealPreset('slit', 5.8),
+  'reveal-inner-lock': revealPreset('sealed', 0.55, { position: [1.2, 1.65, -137.8], yaw: 0.25, pitch: 0.15 }),
+  'reveal-pressure': revealPreset('depressurizing', 2.5, { position: [-0.7, 1.65, -143.4], yaw: -0.18, pitch: 0.17 }),
+  'reveal-slit': revealPreset('slit', 5.8, { position: [-0.7, 1.65, -143.4], yaw: -0.16, pitch: 0.04 }),
+  'reveal-assembly': revealPreset('hull-reveal', 9.5, { position: [-0.6, 1.65, -145], yaw: -0.38, pitch: -0.03 }),
   'reveal-hull': revealPreset('hull-reveal', 9.5),
   'reveal-d9': revealPreset('power-echo', 14.5, { pitch: -0.1 }),
   'reveal-fracture': revealPreset('fracture-active', 21.5, { position: [0, 1.65, -166], pitch: -0.12 }),

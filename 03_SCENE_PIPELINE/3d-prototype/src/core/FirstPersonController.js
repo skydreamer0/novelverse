@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAINTENANCE_CONSOLE_COLLIDER } from '../world/MaintenanceLayout.js';
+import { AIRLOCK_COLLIDERS, AIRLOCK_LAYOUT } from '../world/AirlockLayout.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_FRAME_DELTA = 0.05;
@@ -16,8 +17,7 @@ const POSTURES = Object.freeze({
 export const DEFAULT_COLLISION_BLOCKERS = Object.freeze([
   MAINTENANCE_CONSOLE_COLLIDER,
   Object.freeze({ id: 'terminal-console', minX: 1.55, maxX: 3.35, minZ: -48.65, maxZ: -47.25 }),
-  Object.freeze({ id: 'airlock-inner-door', minX: -4.15, maxX: 4.15, minZ: -143.3, maxZ: -142.7 }),
-  Object.freeze({ id: 'airlock-outer-door', minX: -4.15, maxX: 4.15, minZ: -144.3, maxZ: -143.7 }),
+  ...AIRLOCK_COLLIDERS,
   Object.freeze({ id: 'exterior-rail-port', minX: -4.41, maxX: -4.29, minZ: -205, maxZ: -145 }),
   Object.freeze({ id: 'exterior-rail-starboard', minX: 4.29, maxX: 4.41, minZ: -205, maxZ: -145 }),
   Object.freeze({ id: 'exterior-platform-end', minX: -4.41, maxX: 4.41, minZ: -205.35, maxZ: -204.9 }),
@@ -25,13 +25,10 @@ export const DEFAULT_COLLISION_BLOCKERS = Object.freeze([
 
 const CLOSED_AIRLOCK_COLLISION = Object.freeze({
   fullyOpen: false,
-  minZ: -142,
+  minZ: AIRLOCK_LAYOUT.playerLimits.failClosedMinZ,
   doorBlockersEnabled: true,
-});
-const OPEN_AIRLOCK_COLLISION = Object.freeze({
-  fullyOpen: true,
-  minZ: -205,
-  doorBlockersEnabled: false,
+  innerBlockerEnabled: true,
+  outerBlockerEnabled: true,
 });
 
 export function isAirlockDoorFullyOpen(doorOpen, threshold = 1) {
@@ -41,17 +38,45 @@ export function isAirlockDoorFullyOpen(doorOpen, threshold = 1) {
     && doorOpen >= threshold;
 }
 
-export function getAirlockCollisionState(doorOpen) {
-  return isAirlockDoorFullyOpen(doorOpen)
-    ? OPEN_AIRLOCK_COLLISION
-    : CLOSED_AIRLOCK_COLLISION;
+export function getAirlockCollisionState(snapshot) {
+  // Numeric input preserves the previous literal seam for external callers.
+  if (Number.isFinite(snapshot)) {
+    const fullyOpen = isAirlockDoorFullyOpen(snapshot);
+    return Object.freeze({
+      fullyOpen,
+      minZ: fullyOpen
+        ? AIRLOCK_LAYOUT.playerLimits.exteriorMinZ
+        : AIRLOCK_LAYOUT.playerLimits.failClosedMinZ,
+      doorBlockersEnabled: !fullyOpen,
+      innerBlockerEnabled: !fullyOpen,
+      outerBlockerEnabled: !fullyOpen,
+    });
+  }
+  if (
+    !snapshot
+    || !Number.isFinite(snapshot.innerSeal)
+    || !Number.isFinite(snapshot.outerDoorOpen)
+  ) return CLOSED_AIRLOCK_COLLISION;
+
+  const innerBlockerEnabled = snapshot.innerSeal > 0.001;
+  const fullyOpen = isAirlockDoorFullyOpen(snapshot.outerDoorOpen);
+  const outerBlockerEnabled = !fullyOpen;
+  return Object.freeze({
+    fullyOpen,
+    minZ: fullyOpen
+      ? AIRLOCK_LAYOUT.playerLimits.exteriorMinZ
+      : AIRLOCK_LAYOUT.playerLimits.chamberMinZ,
+    doorBlockersEnabled: innerBlockerEnabled || outerBlockerEnabled,
+    innerBlockerEnabled,
+    outerBlockerEnabled,
+  });
 }
 
-export function applyAirlockCollisionState(controller, doorOpen) {
-  const state = getAirlockCollisionState(doorOpen);
+export function applyAirlockCollisionState(controller, snapshot) {
+  const state = getAirlockCollisionState(snapshot);
   controller?.setBounds?.({ minZ: state.minZ });
-  controller?.setCollisionBlockerEnabled?.('airlock-inner-door', state.doorBlockersEnabled);
-  controller?.setCollisionBlockerEnabled?.('airlock-outer-door', state.doorBlockersEnabled);
+  controller?.setCollisionBlockerEnabled?.('airlock-inner-door', state.innerBlockerEnabled);
+  controller?.setCollisionBlockerEnabled?.('airlock-outer-door', state.outerBlockerEnabled);
   return state;
 }
 

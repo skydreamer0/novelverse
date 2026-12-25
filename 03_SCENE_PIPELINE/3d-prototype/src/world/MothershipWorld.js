@@ -546,43 +546,60 @@ export class MothershipWorld {
   }
 
   applyReveal(snapshot) {
-    this.revealSnapshot = snapshot;
+    const finiteChannel = (primary, fallback = 0) => (
+      Number.isFinite(primary) ? THREE.MathUtils.clamp(primary, 0, 1) : fallback
+    );
+    const outerDoorOpen = finiteChannel(snapshot?.outerDoorOpen, finiteChannel(snapshot?.doorOpen));
+    const pressureMix = finiteChannel(snapshot?.pressureMix, finiteChannel(snapshot?.pressureFog));
+    const assemblyExposure = finiteChannel(snapshot?.assemblyExposure, finiteChannel(snapshot?.hullExposure));
+    const innerSeal = finiteChannel(
+      snapshot?.innerSeal,
+      outerDoorOpen > 0 || pressureMix > 0 ? 1 : 0,
+    );
+    const reveal = {
+      ...snapshot,
+      innerSeal,
+      pressureMix,
+      outerDoorOpen,
+      assemblyExposure,
+      doorOpen: outerDoorOpen,
+      pressureFog: pressureMix,
+    };
+    this.revealSnapshot = reveal;
     if (this.scene.fog && 'density' in this.scene.fog) {
-      this.scene.fog.density = THREE.MathUtils.lerp(this.interiorFogDensity, 0.0018, snapshot.vacuumMix);
+      this.scene.fog.density = THREE.MathUtils.lerp(
+        this.interiorFogDensity,
+        0.0018,
+        finiteChannel(reveal.vacuumMix),
+      );
     }
     const handles = this.deployment.handles;
-    handles.door.position.y = snapshot.doorOpen * 8.6;
-    handles.pressureFog.forEach((fog, index) => {
-      fog.material.opacity = snapshot.pressureFog * (0.1 + index * 0.035);
-      fog.scale.x = 0.85 + snapshot.vacuumMix * (1.8 + index * 0.25);
-      fog.position.z = -0.65 - snapshot.vacuumMix * (1.5 + index * 0.55);
-    });
+    handles.airlockReveal.applyReveal(reveal);
+    handles.assembly.setExposure(assemblyExposure);
     handles.warningLights.forEach((light, index) => {
       const warningPulse = this.reducedMotion
         ? 1.1
-        : 0.35 + Math.max(0, Math.sin(snapshot.elapsed * 8 - index * 0.55)) * 2.8;
-      light.material.emissiveIntensity = snapshot.doorOpen < 1 ? warningPulse : 0.18;
+        : 0.35 + Math.max(0, Math.sin((Number.isFinite(reveal.elapsed) ? reveal.elapsed : 0) * 8 - index * 0.55)) * 2.8;
+      light.material.emissiveIntensity = outerDoorOpen < 1 ? warningPulse : 0.18;
     });
 
-    const litCount = Math.floor(snapshot.d9PowerProgress * handles.d9PowerBand.length);
+    const litCount = Math.floor(finiteChannel(reveal.d9PowerProgress) * handles.d9PowerBand.length);
     handles.d9PowerBand.forEach((light, index) => {
-      const unstable = snapshot.powerStability < 0.8 && !this.reducedMotion
-        ? Math.max(0.08, Math.sin(snapshot.elapsed * (9 + index * 0.17) - index) * 0.5 + 0.5)
+      const powerStability = finiteChannel(reveal.powerStability, 1);
+      const unstable = powerStability < 0.8 && !this.reducedMotion
+        ? Math.max(0.08, Math.sin((Number.isFinite(reveal.elapsed) ? reveal.elapsed : 0) * (9 + index * 0.17) - index) * 0.5 + 0.5)
         : 1;
-      light.material.emissiveIntensity = index < litCount ? (1.4 + snapshot.powerStability * 2.1) * unstable : 0.025;
-    });
-    handles.workLights.forEach((light, index) => {
-      light.intensity = snapshot.hullExposure * (240 + index * 55);
+      light.material.emissiveIntensity = index < litCount ? (1.4 + powerStability * 2.1) * unstable : 0.025;
     });
 
     updateFractureWound(handles.fractureWound, {
-      time: snapshot.elapsed,
-      intensity: snapshot.fractureIntensity,
-      spotlightBend: snapshot.spotlightBend,
+      time: Number.isFinite(reveal.elapsed) ? reveal.elapsed : 0,
+      intensity: finiteChannel(reveal.fractureIntensity),
+      spotlightBend: finiteChannel(reveal.spotlightBend),
     });
-    handles.fracture.scale.setScalar(0.72 + snapshot.fractureIntensity * 0.28);
+    handles.fracture.scale.setScalar(0.72 + finiteChannel(reveal.fractureIntensity) * 0.28);
     const fractureTarget = this.interactables.find((item) => item.id === 'fracture');
-    if (fractureTarget) fractureTarget.enabled = snapshot.traversalOpen;
+    if (fractureTarget) fractureTarget.enabled = reveal.traversalOpen === true;
   }
 
   setReducedMotion(reducedMotion) {
@@ -605,6 +622,7 @@ export class MothershipWorld {
       this.maintenanceValveKick = Math.min(this.maintenanceValveKick, 0.2);
       this.maintenanceGaugeImpulse = Math.min(this.maintenanceGaugeImpulse, 0.25);
     }
+    if (this.revealSnapshot) this.applyReveal(this.revealSnapshot);
   }
 
   applyMaintenance(snapshot, renderContext = {}) {

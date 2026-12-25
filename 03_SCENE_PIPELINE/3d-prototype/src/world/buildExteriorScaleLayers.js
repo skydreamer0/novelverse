@@ -28,10 +28,20 @@ function buildForeground(materials, pool) {
   const railTransforms = [];
   const postTransforms = [];
   for (const x of [-4.35, 4.35]) {
-    const rail = new THREE.Matrix4().makeScale(0.12, 1.15, 40);
-    rail.setPosition(x, 0.68, -165);
-    railTransforms.push(rail);
+    if (x < 0) {
+      const rail = new THREE.Matrix4().makeScale(0.12, 1.15, 40);
+      rail.setPosition(x, 0.68, -165);
+      railTransforms.push(rail);
+    } else {
+      // The chapter-1 carrier occupies this bay; the authored rail resumes on
+      // either side instead of visibly passing through its armored hull.
+      railTransforms.push(
+        new THREE.Matrix4().makeScale(0.12, 1.15, 5.2).setPosition(x, 0.68, -147.6),
+        new THREE.Matrix4().makeScale(0.12, 1.15, 26).setPosition(x, 0.68, -172),
+      );
+    }
     for (let z = -146; z >= -184; z -= 4.75) {
+      if (x > 0 && z < -150.2 && z > -159) continue;
       const post = new THREE.Matrix4().makeScale(0.18, 1.4, 0.18);
       post.setPosition(x, 0.65, z);
       postTransforms.push(post);
@@ -58,28 +68,7 @@ function buildForeground(materials, pool) {
   }
   root.add(umbilicals);
 
-  const crewSilhouettes = new THREE.Group();
-  crewSilhouettes.name = 'crew-silhouettes';
-  for (let i = 0; i < 3; i += 1) {
-    const crew = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.05, 5, 10), materials.hullDark);
-    body.position.y = 1.05;
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.72, 0.32), materials.rust);
-    pack.position.set(0, 1.18, 0.28);
-    const visor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.29, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({ color: 0x16262b, emissive: 0x294d59, emissiveIntensity: 0.45, roughness: 0.18, metalness: 0.72 }),
-    );
-    visor.position.set(0, 1.83, -0.08);
-    visor.rotation.x = -0.25;
-    crew.add(body, pack, visor);
-    crew.position.set(-2.15 + i * 2.05, 0, -151 - (i % 2) * 1.2);
-    crew.rotation.y = (i - 1) * 0.18;
-    crewSilhouettes.add(crew);
-  }
-  root.add(crewSilhouettes);
-
-  return { root, crewSilhouettes, umbilicals };
+  return { root, umbilicals };
 }
 
 function buildMidground(materials, pool, config, palette) {
@@ -133,14 +122,7 @@ function buildMidground(materials, pool, config, palette) {
     maintenancePods.push(pod);
   }
 
-  const workLight = new THREE.SpotLight(palette.exteriorCold, 0, 70, Math.PI / 9, 0.58, 1.45);
-  workLight.name = 'exterior-representative-work-light';
-  workLight.position.set(-8, 9.2, -170);
-  workLight.target.position.set(3, 12, -220);
-  root.add(workLight, workLight.target);
-  const workLights = [workLight];
-
-  return { root, serviceTrain, maintenancePods, workLights };
+  return { root, serviceTrain, maintenancePods, workLights: [] };
 }
 
 function buildFarHull(materials, pool, config) {
@@ -303,7 +285,6 @@ export function buildExteriorScaleLayers(materials, pool, {
     root,
     layers: { foreground: foreground.root, midground: midground.root, farHull: farHull.root },
     handles: {
-      crewSilhouettes: foreground.crewSilhouettes,
       umbilicals: foreground.umbilicals,
       serviceTrain: midground.serviceTrain,
       maintenancePods: midground.maintenancePods,

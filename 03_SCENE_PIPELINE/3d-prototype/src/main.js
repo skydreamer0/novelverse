@@ -192,7 +192,7 @@ function animate() {
       spotlightBendSignaled = true;
       audio.signal('spotlight-bend');
     }
-    applyAirlockCollisionState(controller, revealSnapshot.doorOpen);
+    applyAirlockCollisionState(controller, revealSnapshot);
   }
   const canMove = shouldEnableMovement({
     locked: document.pointerLockElement === renderer.domElement,
